@@ -3,11 +3,12 @@
 > 让一条龙顺手把「启动器 + 游戏本体」也更新掉——不用再手动点「更新游戏」干等几十分钟。
 
 本仓库是 [Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin)
-的第三方 Fork，在上游基础上补充了 **崩坏3国服（`bh3_cn`）** 的自动更新适配。
+的第三方 Fork，在上游基础上补充了 **崩坏3国服（`bh3_cn`）** 的自动更新适配，
+并新增了 **PushPlus** 推送通道。
 
 这是 [绝区零一条龙（ZZZOD）](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) 的第三方插件。
 它通过 **OCR 识别 + 模拟点击** 操作米哈游启动器界面，把「更新启动器 / 预下载 / 更新游戏」这些
-原本必须人工盯着点的操作自动化，并支持把结果**按游戏分群**推送到企业微信。
+原本必须人工盯着点的操作自动化，并支持把结果**按游戏分群**推送到企业微信或 PushPlus。
 
 - 原作者：**Herrscher**（[@Herrscher-x](https://github.com/Herrscher-x)）
 - 本 Fork 维护者：**windskyxb**（[@windskyxb](https://github.com/windskyxb)）
@@ -52,7 +53,7 @@ launcher.exe --game=bh3_cn
 - **容易错过**：预下载窗口只有版本上线前那几天，过了就没了
 - **多开更麻烦**：同时玩绝区零 / 原神 / 星穹铁道 / 崩坏3，要挨个点
 
-本插件把这段流程接进一条龙，跑一次就全部处理完，结果推到群里。
+本插件把这段流程接进一条龙，跑一次就全部处理完，结果推送到企业微信或 PushPlus。
 
 ---
 
@@ -65,10 +66,11 @@ launcher.exe --game=bh3_cn
 | **只更新游戏** | 对选定游戏点「更新游戏」并等待完成 |
 | **只预下载** | 对选定游戏点「预下载 → 确认下载」，不等待下载结束 |
 | **分目标企业微信推送** | 启动器、绝区零、原神、星穹铁道、崩坏3可分别推送到**不同的企业微信群**，附带启动器截图 |
+| **PushPlus 推送** | 支持全局 Token 与可选群组编码，也可按五个目标分别配置 Token／群组；PushPlus 只发送文字 |
 | 图形化设置页 | 运行模式、参与游戏、启动器路径、各类超时、推送配置，齿轮按钮里直接改 |
 
 **无更新不打扰**：只有确实检测到可更新 / 可预下载的内容才会推送。
-这一轮什么都没得更新时，只写日志，一条微信都不发。
+这一轮什么都没得更新时，只写日志，一条推送都不发。
 
 **「没得更新」不算失败**：如果这一轮没有任何可更新 / 可预下载的内容，应用以**成功**结束，
 状态文案是「未发现需要更新或下载的内容」，不会在一条龙的运行记录里被标成失败。
@@ -173,6 +175,8 @@ launcher.exe --game=bh3_cn       # 崩坏3国服；由启动器自己决定展�
 - **新增「全部更新」**，把「启动器 → 预下载 → 更新游戏」串成一个入口。
 - **推送策略重做**。三月七助手在流程一开始就发「开始执行」通知，无论有没有更新；本插件改为
   **只在确实找到更新按钮后才发**，无更新时完全静默，并支持按游戏分群。
+- **新增 PushPlus 通道**。与企业微信并行且相互独立，可只启用一个或同时启用；
+  支持全局和五个目标各自独立的 Token／群组编码。
 - **启动器自身更新的按钮偏好**按场景区分：游戏流程中沿用上游「优先稍后」（不阻塞游戏更新），
   而「只更新启动器 / 全部更新」时优先「立即更新」。
 
@@ -180,7 +184,7 @@ launcher.exe --game=bh3_cn       # 崩坏3国服；由启动器自己决定展�
 
 ## 安装
 
-本 Fork 目前未发布 GitHub Release，也不通过上游插件商店分发。如果你需要崩坏3适配，
+本 Fork 目前未发布 GitHub Release，也不通过上游插件商店分发。如果你需要崩坏3适配或 PushPlus 推送，
 请使用本仓库源码构建的安装包；上游插件商店里的同名插件不一定包含本 Fork 的改动。
 
 ### 构建 ZIP 后手动导入（当前可用）
@@ -235,11 +239,12 @@ python tools/build_zip.py --repo .
 
 | 左栏 | 右栏 |
 |------|------|
-| 运行模式（下拉） | 启用企业微信推送（开关） |
-| 参与的游戏（多选） | 全局默认 Key / Webhook |
-| 启动器路径 / 窗口标题 / 进程名 | 五个目标各自的独立推送开关与 Key |
-| 更新游戏超时、启动器更新超时、轮询间隔 | 开始下载 / 完成 / 出错时推送 |
-| 启动缓冲、切页缓冲、后台截图 | 附带截图、**测试推送按钮** |
+| 运行模式（下拉） | 企业微信推送开关 / 全局 Key / Webhook |
+| 参与的游戏（多选） | 五个目标各自的企业微信独立开关与 Key |
+| 启动器路径 / 窗口标题 / 进程名 | PushPlus 开关 / 全局 Token / 群组编码 |
+| 更新游戏超时、启动器更新超时、轮询间隔 | 五个目标各自的 PushPlus 开关 / Token / 群组编码 |
+| 启动缓冲、切页缓冲、后台截图 | 开始下载 / 完成 / 出错时推送 |
+| | 附带截图、**测试推送按钮** |
 
 > 文本类设置项是**失焦或按回车**时才写入的（框架用 `editingFinished` 信号）。
 
@@ -273,6 +278,10 @@ python tools/build_zip.py --repo .
 | `switch_delay` | 3 秒 | 复用已开着的启动器切换游戏页时额外等待 |
 | `background_screenshot` | 开 | PrintWindow 截图；驱动不兼容时关掉 |
 | `wechat_*` | 关闭 | 见下 |
+| `pushplus_enabled` | 关闭 | PushPlus 总开关（与企业微信独立） |
+| `pushplus_token` | 空 | 全局默认 PushPlus Token |
+| `pushplus_topic` | 空 | 全局默认群组编码；留空只发给自己 |
+| `pushplus_target_*` | 关闭 | 五个目标的独立 PushPlus 配置；启用并填 Token 后生效 |
 
 **按钮文字（`button_*`）不在设置页暴露**——它属于插件内部实现，只有启动器改版换了文案时才需要改。
 真有需要时直接在 YAML 里修改对应的 `button_*` 键即可（例如
@@ -281,7 +290,12 @@ python tools/build_zip.py --repo .
 > **从旧版本升级**：已保存的 `enabled_games` 不会被自动改写，请在设置页的「参与的游戏」里
 > 勾选「崩坏3（国服）」。新增的分目标推送键会在首次运行初始化配置时自动补齐。
 
-### 企业微信分目标推送
+### 通知推送（企业微信 / PushPlus）
+
+企业微信与 PushPlus 是两条独立通道：可以只启用其中一条，也可以同时启用。
+两条通道共用「开始下载 / 完成 / 出错」三个推送时机开关；没有检测到更新时都不推送。
+
+#### 企业微信
 
 五个目标（`launcher` / `nap_cn` / `hk4e_cn` / `hkrpg_cn` / `bh3_cn`）各有一组
 `wechat_target_{enabled,key,url}_<target>`。没单独启用的目标回退到全局
@@ -289,11 +303,26 @@ python tools/build_zip.py --repo .
 
 拿 Key：企业微信群 → 右上角 `…` → 群机器人 → 添加机器人 → 复制 Webhook 地址里的 `key=` 后面那串。
 
-配好后点设置页的**「测试推送」**，会给每个已配置的目标各发一条消息，
-并在卡片上显示 `成功数/总数` 和每个目标的 ✅/❌。
+#### PushPlus
 
-推送时机可分别开关：**开始下载时**、**完成时**、**出错时**，可选附带截图
-（超过 1.8 MB 会自动缩图转 JPEG）。
+1. 打开 [PushPlus 官网](https://www.pushplus.plus/)，微信扫码登录并复制页面上的 **Token**。
+2. 在设置页打开 **启用 PushPlus 推送**，把 Token 填入 **全局默认 PushPlus Token**。
+3. 可选：填写 **全局默认 PushPlus 群组编码**，消息会发给该群组的成员；留空则只发给自己。
+4. 需要不同游戏走不同 Token 或群组时，打开对应目标的 **独立 PushPlus**，填写该目标的
+   Token 与可选群组编码。目标未启用或未填 Token 时回退全局 PushPlus 配置。
+   对应的 YAML 键为 `pushplus_target_{enabled,token,topic}_<target>`。
+
+PushPlus 标准接口只支持文字，**不能附带本地截图**；设置页的「附带截图」只对企业微信生效。
+PushPlus 返回 `code=200` 只代表它已受理请求，最终送达由 PushPlus 异步处理。
+Token 获取、群组编码等细节以 [PushPlus 消息接口文档](https://www.pushplus.plus/doc/guide/api.html) 为准。
+
+#### 测试推送
+
+配好后点设置页的**「测试推送」**，会给每个已配置的目标、每个已启用的渠道各发一条消息，
+并在卡片上显示 `成功数/总数` 和每条测试的 ✅/❌。
+
+推送时机可分别开关：**开始下载时**、**完成时**、**出错时**。企业微信可选附带截图
+（超过 1.8 MB 会自动缩图转 JPEG）；PushPlus 始终只发文字。
 
 ---
 
@@ -329,11 +358,11 @@ python tools/build_zip.py --repo .
 | `process` | 探测、启动、结束米哈游启动器进程 |
 | `automation` | 模拟鼠标点击启动器界面按钮 |
 | `ocr` | 用 OCR 解析启动器窗口截图中的文字 |
-| `network` | 向企业微信 Webhook 发送 HTTP 请求（仅在你配置了 Key 时） |
+| `network` | 向企业微信 Webhook 或 PushPlus 发送接口发 HTTP 请求（仅在你配置并启用对应渠道时） |
 | `filesystem` | 通过主程序的配置机制读写插件设置 |
 
 本插件**不**涉及游戏账号凭据、不改动任何游戏文件、不读写游戏内存或网络协议。
-企业微信 Webhook Key 保存在一条龙的插件配置 YAML 中。
+企业微信 Webhook Key、PushPlus Token 与群组编码保存在一条龙的插件配置 YAML 中。
 
 程序运行期间请勿手动操作鼠标键盘，否则可能干扰点击。
 
@@ -346,7 +375,7 @@ python tools/build_zip.py --repo .
 python tools/validate_plugin.py --repo . --strict
 
 # 本地测试（不需要安装一条龙）
-python tests/test_core.py      # 核心层：匹配语义/坐标换算/推送分组/图片压缩/OCR 适配
+python tests/test_core.py      # 核心层：匹配语义/坐标换算/企业微信与 PushPlus 推送/图片压缩/OCR 适配
 python tests/test_wiring.py    # 用 one_dragon 桩导入插件，校验状态机连线与全部配置绑定
 
 # 本地打包
@@ -362,8 +391,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.3.0
-git push origin v1.3.0
+git tag v1.4.0
+git push origin v1.4.0
 ```
 
 ---

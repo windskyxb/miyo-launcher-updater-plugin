@@ -182,23 +182,35 @@ class FakeConfig:
         enabled: bool = True,
         key: str = 'global-key',
         targets: dict | None = None,
+        pushplus_enabled: bool = False,
+        pushplus_token: str = '',
+        pushplus_topic: str = '',
+        pushplus_targets: dict | None = None,
     ) -> None:
         self.wechat_enabled = enabled
         self.wechat_key = key
         self.wechat_webhook_url = ''
+        self.pushplus_enabled = pushplus_enabled
+        self.pushplus_token = pushplus_token
+        self.pushplus_topic = pushplus_topic
         self.notify_on_start = True
         self.notify_on_finish = True
         self.notify_on_error = True
         self.attach_screenshot = False
         self._targets = targets or {}
+        self._pushplus_targets = pushplus_targets or {}
 
     def wechat_target(self, target: str):
         return self._targets.get(target, (False, '', ''))
 
+    def pushplus_target(self, target: str):
+        return self._pushplus_targets.get(target, (False, '', ''))
+
 
 class FakeBot:
-    def __init__(self) -> None:
+    def __init__(self, success: bool = True) -> None:
         self.sent: list[tuple] = []
+        self.success = success
 
     @property
     def configured(self) -> bool:
@@ -206,7 +218,7 @@ class FakeBot:
 
     def send(self, title: str, content: str = '', image=None) -> bool:
         self.sent.append((title, content, image))
-        return True
+        return self.success
 
 
 def test_notify_routing() -> None:
@@ -241,6 +253,76 @@ def test_notify_routing() -> None:
         fallback.bot_for('nap_cn').key == 'global-key',
         '目标 enabled=False 时不使用它，回退全局',
     )
+
+
+def test_pushplus_routing() -> None:
+    section('5b. PushPlus 按目标分发（目标独立 > 全局默认）')
+
+    cfg = FakeConfig(
+        enabled=False,
+        pushplus_enabled=True,
+        pushplus_token='global-token',
+        pushplus_topic='global-topic',
+        pushplus_targets={
+            'bh3_cn': (True, 'bh3-token', 'bh3-topic'),
+        },
+    )
+    notifier = TargetNotifier(cfg, _quiet)
+
+    check(notifier.bot_for('bh3_cn') is None, '企业微信关闭时不会创建企业微信机器人')
+    bh3_bot = notifier.pushplus_bot_for('bh3_cn')
+    check(
+        bh3_bot is not None
+        and bh3_bot.token == 'bh3-token'
+        and bh3_bot.topic == 'bh3-topic',
+        '崩坏3使用独立的 PushPlus token 与群组编码',
+    )
+    global_bot = notifier.pushplus_bot_for('nap_cn')
+    check(
+        global_bot is not None
+        and global_bot.token == 'global-token'
+        and global_bot.topic == 'global-topic',
+        '未单独配置的目标回退全局 PushPlus token 与群组编码',
+    )
+
+    # 目标启用但没填 token → 回退全局
+    fallback = TargetNotifier(
+        FakeConfig(
+            enabled=False,
+            pushplus_enabled=True,
+            pushplus_token='global-token',
+            pushplus_targets={'hk4e_cn': (True, '', '')},
+        ),
+        _quiet,
+    )
+    check(
+        fallback.pushplus_bot_for('hk4e_cn').token == 'global-token',
+        '目标 PushPlus 启用但无 token 时回退全局',
+    )
+
+    # 只需要目标独立 token 时，可以不填全局 token
+    target_only = TargetNotifier(
+        FakeConfig(
+            enabled=False,
+            pushplus_enabled=True,
+            pushplus_targets={'bh3_cn': (True, 'bh3-token', '')},
+        ),
+        _quiet,
+    )
+    check(
+        target_only.pushplus_bot_for('bh3_cn').token == 'bh3-token',
+        '仅配置目标独立 token 也能使用 PushPlus',
+    )
+    check(
+        target_only.pushplus_bot_for('nap_cn') is None,
+        '全局 token 为空时未单独配置的目标不推送',
+    )
+
+    off = TargetNotifier(
+        FakeConfig(enabled=False, pushplus_enabled=False, pushplus_token='token'),
+        _quiet,
+    )
+    check(off.pushplus_bot_for('bh3_cn') is None, 'PushPlus 总开关关闭时不推送')
 
 
 def test_notify_gating() -> None:
@@ -281,6 +363,75 @@ def test_notify_gating() -> None:
     )
 
 
+def test_multi_channel_notify() -> None:
+    section('6b. 企业微信与 PushPlus 双通道通知')
+
+    cfg = FakeConfig(
+        enabled=True,
+        targets={'nap_cn': (True, 'nap-key', '')},
+        pushplus_enabled=True,
+        pushplus_token='push-token',
+    )
+    cfg.attach_screenshot = True
+    notifier = TargetNotifier(cfg, _quiet)
+    wechat = FakeBot()
+    pushplus = FakeBot()
+    notifier._bots['nap_cn'] = wechat
+    notifier._pushplus_bots['nap_cn'] = pushplus
+
+    ok = notifier.notify('nap_cn', '更新完成', '版本 9.2.0', image=b'PNGDATA', kind='finish')
+    check(ok is True, '两个渠道都启用时通知返回成功')
+    check(
+        wechat.sent == [('更新完成', '版本 9.2.0', b'PNGDATA')],
+        '企业微信仍然收到附带截图的消息',
+    )
+    check(
+        pushplus.sent == [('更新完成', '版本 9.2.0', None)],
+        'PushPlus 只收到标题和正文，不发送本地截图',
+    )
+
+    # 企业微信失败但 PushPlus 成功：整体仍算推送成功
+    wechat = FakeBot(success=False)
+    pushplus = FakeBot()
+    notifier._bots['nap_cn'] = wechat
+    notifier._pushplus_bots['nap_cn'] = pushplus
+    check(
+        notifier.notify('nap_cn', '完成', kind='finish') is True,
+        '任一渠道成功时整体返回成功',
+    )
+    check(len(wechat.sent) == 1 and len(pushplus.sent) == 1, '一个渠道失败不影响另一渠道')
+
+    # 两个渠道都失败 → False
+    wechat = FakeBot(success=False)
+    pushplus = FakeBot(success=False)
+    notifier._bots['nap_cn'] = wechat
+    notifier._pushplus_bots['nap_cn'] = pushplus
+    check(
+        notifier.notify('nap_cn', '完成', kind='finish') is False,
+        '两个渠道都失败时返回 False',
+    )
+
+    # 测试推送会为每个已配置的渠道各发一条
+    all_cfg = FakeConfig(
+        enabled=True,
+        targets={target: (True, 'wechat-key', '') for target in consts.ALL_TARGETS},
+        pushplus_enabled=True,
+        pushplus_targets={
+            target: (True, 'push-token', '') for target in consts.ALL_TARGETS
+        },
+    )
+    all_notifier = TargetNotifier(all_cfg, _quiet)
+    for target in consts.ALL_TARGETS:
+        all_notifier._bots[target] = FakeBot()
+        all_notifier._pushplus_bots[target] = FakeBot()
+    outcomes = all_notifier.test_all()
+    check(len(outcomes) == 10, f'5 个目标的 2 个渠道共 10 条测试，实得 {len(outcomes)}')
+    check(
+        any(label.endswith('· PushPlus') and ok for label, ok in outcomes),
+        '测试结果包含 PushPlus 渠道',
+    )
+
+
 # ---------------------------------------------------------------- 微信推送
 
 
@@ -298,6 +449,101 @@ def test_wechat_payload() -> None:
         WeChatWorkBot(webhook_url='https://x/y?key=1')._url() == 'https://x/y?key=1',
         '完整 webhook_url 优先于 key',
     )
+
+
+def test_pushplus_payload() -> None:
+    section('7b. PushPlus 请求报文与返回处理')
+
+    from unittest.mock import MagicMock, patch
+
+    from miyo_launcher_updater.core.pushplus import PUSHPLUS_SEND_URL, PushPlusBot
+
+    response = MagicMock()
+    response.json.return_value = {'code': 200, 'msg': '请求成功', 'data': 'flow-id'}
+    logs: list[str] = []
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post',
+        return_value=response,
+    ) as post:
+        ok = PushPlusBot(
+            token=' token-123 ',
+            topic=' group-1 ',
+            logger=logs.append,
+        ).send('更新完成', '游戏已更新到最新版本', image_bytes=b'PNGDATA')
+
+    check(ok is True, 'code=200 时视为 PushPlus 已受理')
+    post.assert_called_once()
+    check(post.call_args.args[0] == PUSHPLUS_SEND_URL, '使用 PushPlus 官方 HTTPS 接口')
+    payload = post.call_args.kwargs.get('json', {})
+    check(
+        payload
+        == {
+            'token': 'token-123',
+            'title': '更新完成',
+            'content': '游戏已更新到最新版本',
+            'template': 'txt',
+            'topic': 'group-1',
+        },
+        f'POST JSON 包含 token/title/content/template/topic，实得 {payload}',
+    )
+    check('base64' not in payload and 'image' not in payload, 'PushPlus 报文不携带本地图片')
+    check(post.call_args.kwargs.get('timeout') == 20.0, 'HTTP 请求设置了超时')
+
+    # 不填 topic、正文为空时，只发送标题并以标题作为 content 兜底
+    response = MagicMock()
+    response.json.return_value = {'code': 200}
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post',
+        return_value=response,
+    ) as post:
+        ok = PushPlusBot(token='token-123').send('只有标题')
+    payload = post.call_args.kwargs.get('json', {})
+    check(ok is True, 'title-only 消息也能发送')
+    check(
+        payload
+        == {
+            'token': 'token-123',
+            'title': '只有标题',
+            'content': '只有标题',
+            'template': 'txt',
+        },
+        f'无 topic 时不附带 topic，空正文用标题兜底，实得 {payload}',
+    )
+
+    # 空 token 不发网络请求
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post'
+    ) as post:
+        ok = PushPlusBot(token='   ').send('标题')
+    check(ok is False and not post.called, '空 token 时不发请求并返回 False')
+
+    # 业务码非 200：重试一次后返回 False，日志包含错误码与 msg，但不包含 token
+    response = MagicMock()
+    response.json.return_value = {'code': 999, 'msg': 'token无效', 'data': None}
+    logs = []
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post',
+        return_value=response,
+    ) as post:
+        ok = PushPlusBot(token='secret-token', logger=logs.append).send(
+            '标题', '正文', retries=2
+        )
+    check(ok is False, 'code 非 200 时返回 False')
+    check(post.call_count == 2, 'PushPlus 失败时按 retries 重试')
+    check(any('999' in line and 'token无效' in line for line in logs), '拒绝日志包含 code 和 msg')
+    check(all('secret-token' not in line for line in logs), '失败日志不泄露 PushPlus token')
+
+    # 网络异常：返回 False 而不是抛出到更新流程
+    logs = []
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post',
+        side_effect=RuntimeError('network down'),
+    ):
+        ok = PushPlusBot(token='token-123', logger=logs.append).send(
+            '标题', '正文', retries=1
+        )
+    check(ok is False, '网络异常时 PushPlus 返回 False')
+    check(any('network down' in line for line in logs), '网络异常会写日志')
 
 
 def test_wechat_image_compress() -> None:
@@ -495,8 +741,11 @@ def main() -> int:
     test_coordinate_mapping()
     test_poll_texts_offline()
     test_notify_routing()
+    test_pushplus_routing()
     test_notify_gating()
+    test_multi_channel_notify()
     test_wechat_payload()
+    test_pushplus_payload()
     test_wechat_image_compress()
     test_ocr_adapter()
     test_consts_sanity()

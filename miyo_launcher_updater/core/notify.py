@@ -1,7 +1,8 @@
 """按推送目标分发通知。
 
-五个目标（启动器 / 绝区零 / 原神 / 星穹铁道 / 崩坏3）可以各自指向不同的企业微信群机器人；
-某个目标没单独启用时回退到全局默认机器人，所以只配一个机器人也能用。
+五个目标（启动器 / 绝区零 / 原神 / 星穹铁道 / 崩坏3）可以各自指向不同的企业微信群机器人
+或 PushPlus 接收目标；企业微信与 PushPlus 的开关相互独立，可只启用一个或同时启用。
+企业微信目标未单独启用时回退到全局默认机器人，PushPlus 同理。
 
 配置通过 duck-typing 注入（见 :class:`TargetNotifier` 的 ``cfg`` 说明），
 这样本模块不依赖一条龙的 ``ApplicationConfig`` 实现。
@@ -12,11 +13,12 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from .consts import ALL_TARGETS, TARGET_LABELS
+from .pushplus import PushPlusBot
 from .wechat import WeChatWorkBot
 
 
 class TargetNotifier:
-    """按目标分发企业微信通知。
+    """按目标分发企业微信与 PushPlus 通知。
 
     ``cfg`` 需要提供以下属性/方法：
 
@@ -26,12 +28,17 @@ class TargetNotifier:
       —— 返回该目标的 ``(是否启用, key, webhook_url)``
     * ``notify_on_start: bool`` / ``notify_on_finish: bool`` / ``notify_on_error: bool``
     * ``attach_screenshot: bool``
+    * ``pushplus_enabled: bool`` / ``pushplus_token: str`` / ``pushplus_topic: str``
+      —— PushPlus 的开关、全局 token 与可选群组编码
+    * ``pushplus_target(target) -> tuple[bool, str, str]``
+      —— 返回该目标的 ``(是否启用, token, topic)``
     """
 
     def __init__(self, cfg, log: Callable[[str], None]) -> None:
         self.cfg = cfg
         self.log = log
         self._bots: dict[str, Optional[WeChatWorkBot]] = {}
+        self._pushplus_bots: dict[str, Optional[PushPlusBot]] = {}
 
     # ---------------------------------------------------------------- 解析
     def bot_for(self, target: str) -> Optional[WeChatWorkBot]:
@@ -63,6 +70,37 @@ class TargetNotifier:
             return None
         return WeChatWorkBot(key=key, webhook_url=url, logger=self.log)
 
+    def pushplus_bot_for(self, target: str) -> Optional[PushPlusBot]:
+        """返回某个目标对应的 PushPlus 发送器（结果带缓存）；未配置时返回 None。"""
+        if target in self._pushplus_bots:
+            return self._pushplus_bots[target]
+
+        bot: Optional[PushPlusBot] = None
+        if getattr(self.cfg, 'pushplus_enabled', False):
+            bot = self._build_target_pushplus_bot(target) or self._build_global_pushplus_bot()
+
+        self._pushplus_bots[target] = bot
+        return bot
+
+    def _build_target_pushplus_bot(self, target: str) -> Optional[PushPlusBot]:
+        try:
+            enabled, token, topic = self.cfg.pushplus_target(target)
+        except Exception:
+            return None
+        token = str(token or '').strip()
+        topic = str(topic or '').strip()
+        if not enabled or not token:
+            return None
+        self.log(f'推送目标「{TARGET_LABELS.get(target, target)}」使用独立 PushPlus')
+        return PushPlusBot(token=token, topic=topic, logger=self.log)
+
+    def _build_global_pushplus_bot(self) -> Optional[PushPlusBot]:
+        token = str(getattr(self.cfg, 'pushplus_token', '') or '').strip()
+        if not token:
+            return None
+        topic = str(getattr(self.cfg, 'pushplus_topic', '') or '').strip()
+        return PushPlusBot(token=token, topic=topic, logger=self.log)
+
     # ---------------------------------------------------------------- 发送
     def _allow(self, kind: str) -> bool:
         if kind == 'start':
@@ -89,26 +127,40 @@ class TargetNotifier:
                 ``info`` 不受开关限制。
             image: 可选的 PNG 字节流；是否真的附带由 ``attach_screenshot`` 决定。
         """
-        bot = self.bot_for(target)
-        if bot is None or not self._allow(kind):
+        if not self._allow(kind):
             return False
 
         if image is not None and not getattr(self.cfg, 'attach_screenshot', True):
             image = None
 
+        wechat_bot = self.bot_for(target)
+        pushplus_bot = self.pushplus_bot_for(target)
+        if wechat_bot is None and pushplus_bot is None:
+            return False
+
         label = TARGET_LABELS.get(target, target)
         self.log(f'向「{label}」推送：{title}')
-        return bot.send(title, content, image)
+
+        wechat_ok = wechat_bot.send(title, content, image) if wechat_bot else False
+        # PushPlus 标准接口不支持上传本地截图，仅发送标题与正文。
+        pushplus_ok = pushplus_bot.send(title, content) if pushplus_bot else False
+        return wechat_ok or pushplus_ok
 
     # ---------------------------------------------------------------- 测试
     def test_all(self) -> list[tuple[str, bool]]:
-        """给每个已配置的目标各发一条测试消息。"""
+        """给每个已配置的目标、每个已启用渠道各发一条测试消息。"""
         outcomes: list[tuple[str, bool]] = []
         for target in ALL_TARGETS:
-            bot = self.bot_for(target)
-            if bot is None or not bot.configured:
-                continue
             label = TARGET_LABELS.get(target, target)
-            ok = bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
-            outcomes.append((label, ok))
+            wechat_bot = self.bot_for(target)
+            if wechat_bot is not None and wechat_bot.configured:
+                ok = wechat_bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
+                outcomes.append((label, ok))
+            pushplus_bot = self.pushplus_bot_for(target)
+            if pushplus_bot is not None and pushplus_bot.configured:
+                ok = pushplus_bot.send(
+                    f'【测试】{label} · PushPlus',
+                    '米游启动器更新助手推送测试 ✅',
+                )
+                outcomes.append((f'{label} · PushPlus', ok))
         return outcomes

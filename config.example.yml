@@ -49,7 +49,7 @@ wechat_webhook_url: ''               # 全局默认机器人完整地址（优�
 notify_on_start: true
 notify_on_finish: true
 notify_on_error: true
-attach_screenshot: true              # 超过 1.8 MB 会自动缩图转 JPEG
+attach_screenshot: true              # 仅企业微信附带截图；超过 1.8 MB 会自动缩图转 JPEG
 
 # ---------------------------------------------------------------- 分目标机器人
 # 每个目标三项：enabled / key / url。enabled=true 且填了 key 或 url 才生效；
@@ -73,6 +73,36 @@ wechat_target_url_hkrpg_cn: ''
 wechat_target_enabled_bh3_cn: false      # 崩坏3（启动参数 --game=bh3_cn）
 wechat_target_key_bh3_cn: ''
 wechat_target_url_bh3_cn: ''
+
+# ---------------------------------------------------------------- PushPlus 推送
+# 与企业微信开关相互独立，可只启用一个或同时启用。
+# token 在 https://www.pushplus.plus 微信扫码登录后获取；topic 可选，留空只推给自己。
+# PushPlus 标准接口只发送文字，不支持上传本地截图（attach_screenshot 对它不生效）。
+pushplus_enabled: false
+pushplus_token: ''
+pushplus_topic: ''
+
+# 每个目标的独立 PushPlus：enabled=true 且填了 token 才生效；
+# 否则该目标回退使用上面的全局 PushPlus Token / 群组编码。
+pushplus_target_enabled_launcher: false
+pushplus_target_token_launcher: ''
+pushplus_target_topic_launcher: ''
+
+pushplus_target_enabled_nap_cn: false       # 绝区零
+pushplus_target_token_nap_cn: ''
+pushplus_target_topic_nap_cn: ''
+
+pushplus_target_enabled_hk4e_cn: false      # 原神
+pushplus_target_token_hk4e_cn: ''
+pushplus_target_topic_hk4e_cn: ''
+
+pushplus_target_enabled_hkrpg_cn: false     # 星穹铁道
+pushplus_target_token_hkrpg_cn: ''
+pushplus_target_topic_hkrpg_cn: ''
+
+pushplus_target_enabled_bh3_cn: false       # 崩坏3
+pushplus_target_token_bh3_cn: ''
+pushplus_target_topic_bh3_cn: ''
 
 # ---------------------------------------------------------------- 按钮文字（高级）
 # 这几项属于插件内部实现，**不在设置界面暴露**，只有启动器改版换了文案时才需要改。

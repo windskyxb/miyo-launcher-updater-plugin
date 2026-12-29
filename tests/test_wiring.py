@@ -565,6 +565,34 @@ def test_config(config_module) -> None:
         '崩坏3目标机器人扁平属性与整体读法一致',
     )
 
+    # PushPlus 全局配置
+    check(cfg.pushplus_enabled is False, 'PushPlus 默认关闭')
+    check(cfg.pushplus_token == '' and cfg.pushplus_topic == '', 'PushPlus Token 与群组默认留空')
+    cfg.pushplus_enabled = True
+    cfg.pushplus_token = 'pp-token'
+    cfg.pushplus_topic = 'pp-topic'
+    check(
+        cfg.pushplus_enabled is True
+        and cfg.pushplus_token == 'pp-token'
+        and cfg.pushplus_topic == 'pp-topic',
+        'PushPlus 全局开关、Token 与群组编码可写',
+    )
+
+    # PushPlus 分目标配置
+    check(cfg.pushplus_target('bh3_cn') == (False, '', ''), '未配置的 PushPlus 目标默认关闭')
+    cfg.set_pushplus_target('bh3_cn', True, 'bh3-token', 'bh3-topic')
+    check(
+        cfg.pushplus_target('bh3_cn') == (True, 'bh3-token', 'bh3-topic'),
+        'PushPlus 分目标配置可整体写入',
+    )
+    cfg.pushplus_target_token_nap_cn = 'nap-token'
+    cfg.pushplus_target_topic_nap_cn = 'nap-topic'
+    cfg.pushplus_target_enabled_nap_cn = True
+    check(
+        cfg.pushplus_target('nap_cn') == (True, 'nap-token', 'nap-topic'),
+        'PushPlus 分目标扁平属性与整体读法一致',
+    )
+
     check(cfg.wechat_enabled is False, '推送默认关闭')
     cfg.wechat_enabled = True
     check(cfg.wechat_enabled is True, '推送开关可写')
@@ -580,12 +608,23 @@ def test_config(config_module) -> None:
         'wechat_enabled',
         'wechat_target_enabled_nap_cn',
         'wechat_target_enabled_bh3_cn',
+        'pushplus_enabled',
+        'pushplus_token',
+        'pushplus_topic',
+        'pushplus_target_enabled_bh3_cn',
+        'pushplus_target_token_bh3_cn',
+        'pushplus_target_topic_bh3_cn',
         'notify_on_finish',
     ):
         check(key in fresh.data, f'默认值包含 {key}')
     check(
         'wechat_target_enabled_nap_cn' in fresh.data,
         '默认值包含分目标机器人开关',
+    )
+    check(
+        fresh.data.get('pushplus_enabled') is False
+        and fresh.data.get('pushplus_target_enabled_bh3_cn') is False,
+        'PushPlus 默认配置关闭',
     )
     check(
         'button_update_game' in fresh.data,

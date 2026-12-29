@@ -60,6 +60,12 @@ BINDABLE_PROPS: tuple[str, ...] = (
     'wechat_webhook_url',
     *(f'wechat_target_enabled_{target}' for target in consts.ALL_TARGETS),
     *(f'wechat_target_key_{target}' for target in consts.ALL_TARGETS),
+    'pushplus_enabled',
+    'pushplus_token',
+    'pushplus_topic',
+    *(f'pushplus_target_enabled_{target}' for target in consts.ALL_TARGETS),
+    *(f'pushplus_target_token_{target}' for target in consts.ALL_TARGETS),
+    *(f'pushplus_target_topic_{target}' for target in consts.ALL_TARGETS),
     'notify_on_start',
     'notify_on_finish',
     'notify_on_error',
@@ -116,6 +122,28 @@ def _target_prop(target: str, field: str) -> property:
         else:
             url = str(new_value or '')
         self.set_wechat_target(target, enabled, key, url)
+
+    return property(getter, setter)
+
+
+def _pushplus_target_prop(target: str, field: str) -> property:
+    """把某个目标的 PushPlus ``enabled`` / ``token`` / ``topic`` 暴露成属性。"""
+
+    def getter(self):
+        enabled, token, topic = self.pushplus_target(target)
+        if field == 'enabled':
+            return enabled
+        return token if field == 'token' else topic
+
+    def setter(self, new_value) -> None:
+        enabled, token, topic = self.pushplus_target(target)
+        if field == 'enabled':
+            enabled = bool(new_value)
+        elif field == 'token':
+            token = str(new_value or '')
+        else:
+            topic = str(new_value or '')
+        self.set_pushplus_target(target, enabled, token, topic)
 
     return property(getter, setter)
 
@@ -339,6 +367,44 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
         self.update(f'wechat_target_url_{target}', str(webhook_url or ''))
 
     @property
+    def pushplus_enabled(self) -> bool:
+        return _as_bool(self.get('pushplus_enabled', False), False)
+
+    @pushplus_enabled.setter
+    def pushplus_enabled(self, new_value: bool) -> None:
+        self.update('pushplus_enabled', bool(new_value))
+
+    @property
+    def pushplus_token(self) -> str:
+        return str(self.get('pushplus_token', '') or '')
+
+    @pushplus_token.setter
+    def pushplus_token(self, new_value: str) -> None:
+        self.update('pushplus_token', str(new_value or ''))
+
+    @property
+    def pushplus_topic(self) -> str:
+        return str(self.get('pushplus_topic', '') or '')
+
+    @pushplus_topic.setter
+    def pushplus_topic(self, new_value: str) -> None:
+        self.update('pushplus_topic', str(new_value or ''))
+
+    def pushplus_target(self, target: str) -> tuple[bool, str, str]:
+        """返回某个目标的 PushPlus ``(是否启用, token, topic)``。"""
+        enabled = _as_bool(self.get(f'pushplus_target_enabled_{target}', None), False)
+        token = str(self.get(f'pushplus_target_token_{target}', '') or '')
+        topic = str(self.get(f'pushplus_target_topic_{target}', '') or '')
+        return enabled, token, topic
+
+    def set_pushplus_target(
+        self, target: str, enabled: bool, token: str, topic: str = ''
+    ) -> None:
+        self.update(f'pushplus_target_enabled_{target}', bool(enabled))
+        self.update(f'pushplus_target_token_{target}', str(token or ''))
+        self.update(f'pushplus_target_topic_{target}', str(topic or ''))
+
+    @property
     def notify_on_start(self) -> bool:
         return _as_bool(self.get('notify_on_start', True), True)
 
@@ -372,7 +438,7 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
 
     # ---------------------------------------------------------------- 首次初始化
     def ensure_defaults(self) -> bool:
-        """把默认值写进配置文件，方便用户找到并手改（尤其企业微信的几项）。
+        """把默认值写进配置文件，方便用户找到并手改（尤其推送凭据等几项）。
 
         Returns:
             是否真的写入了文件。
@@ -392,6 +458,9 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
             'wechat_enabled': False,
             'wechat_key': '',
             'wechat_webhook_url': '',
+            'pushplus_enabled': False,
+            'pushplus_token': '',
+            'pushplus_topic': '',
             'notify_on_start': True,
             'notify_on_finish': True,
             'notify_on_error': True,
@@ -407,6 +476,9 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
             defaults[f'wechat_target_enabled_{target}'] = False
             defaults[f'wechat_target_key_{target}'] = ''
             defaults[f'wechat_target_url_{target}'] = ''
+            defaults[f'pushplus_target_enabled_{target}'] = False
+            defaults[f'pushplus_target_token_{target}'] = ''
+            defaults[f'pushplus_target_topic_{target}'] = ''
 
         if not isinstance(getattr(self, 'data', None), dict):
             self.data = {}
@@ -466,3 +538,23 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
     wechat_target_enabled_bh3_cn = _target_prop('bh3_cn', 'enabled')
     wechat_target_key_bh3_cn = _target_prop('bh3_cn', 'key')
     wechat_target_url_bh3_cn = _target_prop('bh3_cn', 'webhook_url')
+
+    pushplus_target_enabled_launcher = _pushplus_target_prop('launcher', 'enabled')
+    pushplus_target_token_launcher = _pushplus_target_prop('launcher', 'token')
+    pushplus_target_topic_launcher = _pushplus_target_prop('launcher', 'topic')
+
+    pushplus_target_enabled_nap_cn = _pushplus_target_prop('nap_cn', 'enabled')
+    pushplus_target_token_nap_cn = _pushplus_target_prop('nap_cn', 'token')
+    pushplus_target_topic_nap_cn = _pushplus_target_prop('nap_cn', 'topic')
+
+    pushplus_target_enabled_hk4e_cn = _pushplus_target_prop('hk4e_cn', 'enabled')
+    pushplus_target_token_hk4e_cn = _pushplus_target_prop('hk4e_cn', 'token')
+    pushplus_target_topic_hk4e_cn = _pushplus_target_prop('hk4e_cn', 'topic')
+
+    pushplus_target_enabled_hkrpg_cn = _pushplus_target_prop('hkrpg_cn', 'enabled')
+    pushplus_target_token_hkrpg_cn = _pushplus_target_prop('hkrpg_cn', 'token')
+    pushplus_target_topic_hkrpg_cn = _pushplus_target_prop('hkrpg_cn', 'topic')
+
+    pushplus_target_enabled_bh3_cn = _pushplus_target_prop('bh3_cn', 'enabled')
+    pushplus_target_token_bh3_cn = _pushplus_target_prop('bh3_cn', 'token')
+    pushplus_target_topic_bh3_cn = _pushplus_target_prop('bh3_cn', 'topic')

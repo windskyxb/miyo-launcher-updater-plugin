@@ -281,6 +281,76 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
                 f'wechat_target_key_{target}',
             )
 
+        # ---- PushPlus ----
+        self.pushplus_enabled_opt = self._bind(
+            column,
+            SwitchSettingCard(
+                icon='',
+                title='启用 PushPlus 推送',
+                content='与企业微信相互独立，可同时启用',
+            ),
+            'pushplus_enabled',
+        )
+
+        self.pushplus_token_opt = self._bind(
+            column,
+            TextSettingCard(
+                icon='',
+                title='全局默认 PushPlus Token',
+                content='在 pushplus.plus 微信扫码登录后获取；留空不推送',
+                input_placeholder='只填 PushPlus token',
+                input_max_width=320,
+                is_password=True,
+            ),
+            'pushplus_token',
+        )
+
+        self.pushplus_topic_opt = self._bind(
+            column,
+            TextSettingCard(
+                icon='',
+                title='全局默认 PushPlus 群组编码',
+                content='可选；留空只推给自己，填写后推送到对应群组',
+                input_placeholder='例如 test',
+                input_max_width=320,
+            ),
+            'pushplus_topic',
+        )
+
+        for target in consts.ALL_TARGETS:
+            label = consts.TARGET_LABELS[target]
+            self._bind(
+                column,
+                SwitchSettingCard(
+                    icon='',
+                    title=f'{label} 独立 PushPlus',
+                    content='启用并填写 Token 后，该目标单独使用下方 PushPlus 配置',
+                ),
+                f'pushplus_target_enabled_{target}',
+            )
+            self._bind(
+                column,
+                TextSettingCard(
+                    icon='',
+                    title=f'{label} PushPlus Token',
+                    input_placeholder='该目标单独使用的 PushPlus token',
+                    input_max_width=320,
+                    is_password=True,
+                ),
+                f'pushplus_target_token_{target}',
+            )
+            self._bind(
+                column,
+                TextSettingCard(
+                    icon='',
+                    title=f'{label} PushPlus 群组编码',
+                    content='可选；留空则推送给该 Token 自己',
+                    input_placeholder='该目标单独的群组编码',
+                    input_max_width=320,
+                ),
+                f'pushplus_target_topic_{target}',
+            )
+
         self.notify_start_opt = self._bind(
             column,
             SwitchSettingCard(
@@ -308,7 +378,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             SwitchSettingCard(
                 icon='',
                 title='附带截图',
-                content='超过 1.8 MB 会自动缩图转 JPEG',
+                content='仅企业微信支持；超过 1.8 MB 会自动缩图转 JPEG',
             ),
             'attach_screenshot',
         )
@@ -317,7 +387,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             icon='',
             title='测试推送',
             text='发送测试消息',
-            content='给每个已配置的目标各发一条',
+            content='给每个已配置的目标、每个已启用渠道各发一条',
         )
         self.test_push_opt.clicked.connect(self._on_test_push_clicked)
         column.add_widget(self.test_push_opt)
@@ -356,7 +426,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             except Exception as exc:
                 log.error(f'绑定配置项 {prop} 失败：{exc}', exc_info=True)
 
-        self.test_push_opt.setContent('给每个已配置的目标各发一条')
+        self.test_push_opt.setContent('给每个已配置的目标、每个已启用渠道各发一条')
 
     # -------------------------------------------------------------- 业务
     def _on_test_push_clicked(self) -> None:
