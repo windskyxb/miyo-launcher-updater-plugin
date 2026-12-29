@@ -13,7 +13,7 @@
   到「结束」节点才统一收尾。
 * 需要等待的动作（下载中）用「`sleep_with_stop` + `round_wait`」实现轮询：
   这样既能及时响应停止请求，又不消耗 ``node_max_retry_times``。
-* **无更新不打扰**：没有可更新的内容时只写日志，不推送微信。
+* **无更新不打扰**：没有可更新的内容时只写日志，不发送任何推送。
 """
 
 from __future__ import annotations
@@ -62,6 +62,7 @@ def _guard_node(func):
             return func(self, *args, **kwargs)
         except Exception as exc:
             log.error(f'节点「{func.__name__}」执行异常：{exc}', exc_info=True)
+            self._flush_notifications()
             return self.round_fail(f'节点异常：{exc}')
 
     return wrapper
@@ -102,6 +103,7 @@ class MiYoLauncherUpdaterApp(Application):
 
     # ------------------------------------------------------------------ 状态
     def _reset_all(self) -> None:
+        self.notifier.reset()
         self._action = Action(self.cfg.action)
         self._games = [] if self._action is Action.UPDATE_LAUNCHER else self.cfg.enabled_games
 
@@ -141,8 +143,17 @@ class MiYoLauncherUpdaterApp(Application):
         """等一个轮询周期：先做可中断的 sleep，再回到本节点继续。"""
         if not sleep_with_stop(self.cfg.poll_interval_s, self._should_stop):
             log.info('收到停止请求，结束等待')
+            self._flush_notifications()
             return self.round_fail('人工结束')
         return self.round_wait(status=status)
+
+    def _flush_notifications(self) -> None:
+        """把本轮累积的状态合并成一条纯文字汇总并发送。"""
+        try:
+            self.notifier.flush()
+        except Exception as exc:
+            # 推送失败不应改变更新流程本身的执行结果
+            log.error(f'发送本次运行汇总失败：{exc}', exc_info=True)
 
     # ------------------------------------------------------------------ 会话
     def _ensure_session(self, game: Optional[str], handle_self_update: bool = True) -> bool:
@@ -359,6 +370,7 @@ class MiYoLauncherUpdaterApp(Application):
                 kind='error',
             )
             self._launcher_phase = 'done'
+            self._flush_notifications()
             return self.round_fail('启动器更新失败')
 
         self._launcher_phase = 'done'
@@ -372,6 +384,7 @@ class MiYoLauncherUpdaterApp(Application):
     def handle_game(self) -> OperationRoundResult:
         if self._should_stop():
             log.info('收到停止请求，结束游戏处理')
+            self._flush_notifications()
             return self.round_fail('人工结束')
         if self._game_idx >= len(self._games):
             return self.round_success(status=STATUS_ALL_DONE)
@@ -418,6 +431,7 @@ class MiYoLauncherUpdaterApp(Application):
                 )
             elif self._pre_outcome is UpdateOutcome.CANCELLED:
                 self._record(f'{game_name} 预下载', self._pre_outcome)
+                self._flush_notifications()
                 return self.round_fail('人工结束')
 
         # --- 3) 更新游戏：点击 ---
@@ -436,7 +450,6 @@ class MiYoLauncherUpdaterApp(Application):
                     game,
                     f'检测到{game_name}可更新，已开始下载',
                     kind='start',
-                    image=self.session.capture_png(),
                 )
                 return self._wait_round(f'等待{game_name}更新完成')
             self._upd_outcome = outcome
@@ -494,9 +507,8 @@ class MiYoLauncherUpdaterApp(Application):
                 message=upd.message(Action.UPDATE_GAME, self.cfg.update_game_timeout_h),
             )
             if upd is UpdateOutcome.COMPLETED:
-                image = self.session.capture_png() if self.session else None
                 self.notifier.notify(
-                    game, f'{game_name} 更新游戏 完成', kind='finish', image=image
+                    game, f'{game_name} 更新游戏 完成', kind='finish'
                 )
             elif upd is UpdateOutcome.TIMEOUT:
                 self.notifier.notify(
@@ -519,6 +531,7 @@ class MiYoLauncherUpdaterApp(Application):
             self._close_session()
 
         self._log_summary()
+        self._flush_notifications()
 
         if self._should_stop():
             return self.round_fail('人工结束')

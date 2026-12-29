@@ -26,7 +26,10 @@ from miyo_launcher_updater.core.consts import (  # noqa: E402
     LauncherUpdateOutcome,
     UpdateOutcome,
 )
-from miyo_launcher_updater.core.notify import TargetNotifier  # noqa: E402
+from miyo_launcher_updater.core.notify import (  # noqa: E402
+    SUMMARY_TITLE,
+    TargetNotifier,
+)
 from miyo_launcher_updater.core.ocr_adapter import build_ocr_func  # noqa: E402
 from miyo_launcher_updater.core.wechat import (  # noqa: E402
     MAX_IMAGE_BYTES,
@@ -325,105 +328,210 @@ def test_pushplus_routing() -> None:
     check(off.pushplus_bot_for('bh3_cn') is None, 'PushPlus 总开关关闭时不推送')
 
 
-def test_notify_gating() -> None:
-    section('6. 推送开关与静默')
+def test_notify_queue_and_flush() -> None:
+    section('6. 推送开关、暂存与纯文字汇总')
 
-    cfg = FakeConfig(enabled=True, targets={'nap_cn': (True, 'k', '')})
+    cfg = FakeConfig(enabled=True, key='', targets={'nap_cn': (True, 'k', '')})
     notifier = TargetNotifier(cfg, _quiet)
-
     bot = FakeBot()
     notifier._bots['nap_cn'] = bot
 
-    check(notifier.notify('nap_cn', '开始下载', kind='start') is True, 'start 通知已发送')
-    check(len(bot.sent) == 1, '记录到 1 条通知')
+    check(notifier.notify('nap_cn', '开始下载', kind='start') is True, 'start 状态已记入汇总')
+    check(len(bot.sent) == 0, '触发时先暂存，不立即发送')
 
     cfg.notify_on_start = False
-    notifier._bots['nap_cn'] = FakeBot()
-    check(notifier.notify('nap_cn', '开始下载', kind='start') is False, 'start 关闭时不发送')
-    check(len(notifier._bots['nap_cn'].sent) == 0, '未产生任何推送')
+    check(notifier.notify('nap_cn', '开始下载', kind='start') is False, 'start 关闭时不入队')
 
     cfg.notify_on_finish = False
-    check(notifier.notify('nap_cn', '完成', kind='finish') is False, 'finish 关闭时不发送')
+    check(notifier.notify('nap_cn', '完成', kind='finish') is False, 'finish 关闭时不入队')
 
     # info 不受开关限制
     cfg.notify_on_start = False
     cfg.notify_on_finish = False
     cfg.notify_on_error = False
-    notifier._bots['nap_cn'] = FakeBot()
     check(notifier.notify('nap_cn', '信息', kind='info') is True, 'info 不受开关限制')
 
-    # attach_screenshot=False 时应把图片丢掉
-    cfg.attach_screenshot = False
+    # 即使开启截图，汇总也只发一条纯文字：标题、正文合并，不携带图片
+    cfg.attach_screenshot = True
     cfg.notify_on_finish = True
-    notifier._bots['nap_cn'] = FakeBot()
-    notifier.notify('nap_cn', '完成', image=b'PNGDATA', kind='finish')
     check(
-        notifier._bots['nap_cn'].sent[0][2] is None,
-        'attach_screenshot=False 时不附带截图',
+        notifier.notify(
+            'nap_cn', '完成', '全部完成', image=b'PNGDATA', kind='finish'
+        )
+        is True,
+        'finish 状态已记入汇总',
+    )
+    check(len(bot.sent) == 0, 'flush 前仍然没有发送')
+
+    check(notifier.flush() is True, 'flush 返回发送成功')
+    check(len(bot.sent) == 1, f'多条状态合并为一条消息，实得 {len(bot.sent)} 条')
+    title, content, image = bot.sent[0]
+    check(title == SUMMARY_TITLE, f'汇总标题正确，实得 {title!r}')
+    check(image is None, '企业微信汇总不携带图片')
+    check('本次运行共记录 3 条状态' in content, '汇总正文包含状态条数')
+    check(
+        '1. 开始下载' in content
+        and '2. 信息' in content
+        and '3. 完成：全部完成' in content,
+        f'汇总按顺序包含全部状态，实得 {content!r}',
     )
 
+    check(notifier.flush() is False, '重复 flush 返回 False')
+    check(len(bot.sent) == 1, '重复 flush 不会重复发送')
 
-def test_multi_channel_notify() -> None:
-    section('6b. 企业微信与 PushPlus 双通道通知')
+    check(notifier.notify('nap_cn', '尚未发送的状态', kind='info') is True, '可再次入队')
+    notifier.reset()
+    check(notifier.flush() is False, 'reset 会清空上一轮未发送状态')
 
+    none_notifier = TargetNotifier(
+        FakeConfig(enabled=False, key='', pushplus_enabled=False),
+        _quiet,
+    )
+    check(
+        none_notifier.notify('bh3_cn', '不会发送', kind='info') is False,
+        '没有任何渠道时不入队',
+    )
+    check(none_notifier.flush() is False, '没有任何渠道时 flush 返回 False')
+
+
+def test_merged_summary_delivery() -> None:
+    section('6b. 运行汇总：一次运行一条、只选一个渠道、纯文字')
+
+    all_targets = consts.ALL_TARGETS
     cfg = FakeConfig(
         enabled=True,
-        targets={'nap_cn': (True, 'nap-key', '')},
+        key='',
+        targets={target: (True, 'wechat-key', '') for target in all_targets},
         pushplus_enabled=True,
-        pushplus_token='push-token',
+        pushplus_targets={target: (True, 'push-token', '') for target in all_targets},
     )
-    cfg.attach_screenshot = True
     notifier = TargetNotifier(cfg, _quiet)
-    wechat = FakeBot()
-    pushplus = FakeBot()
-    notifier._bots['nap_cn'] = wechat
-    notifier._pushplus_bots['nap_cn'] = pushplus
+    wechat_bots = {}
+    pushplus_bots = {}
+    for target in all_targets:
+        wechat_bots[target] = FakeBot()
+        pushplus_bots[target] = FakeBot()
+        notifier._bots[target] = wechat_bots[target]
+        notifier._pushplus_bots[target] = pushplus_bots[target]
 
-    ok = notifier.notify('nap_cn', '更新完成', '版本 9.2.0', image=b'PNGDATA', kind='finish')
-    check(ok is True, '两个渠道都启用时通知返回成功')
-    check(
-        wechat.sent == [('更新完成', '版本 9.2.0', b'PNGDATA')],
-        '企业微信仍然收到附带截图的消息',
+    notifier.notify(
+        'launcher',
+        '检测到米哈游启动器可更新，已开始下载',
+        kind='start',
+    )
+    notifier.notify(
+        'bh3_cn',
+        '检测到崩坏3可更新，已开始下载',
+        image=b'PNGDATA',
+        kind='start',
+    )
+    notifier.notify(
+        'bh3_cn',
+        '崩坏3 更新游戏 完成',
+        image=b'PNGDATA',
+        kind='finish',
     )
     check(
-        pushplus.sent == [('更新完成', '版本 9.2.0', None)],
-        'PushPlus 只收到标题和正文，不发送本地截图',
+        sum(len(bot.sent) for bot in pushplus_bots.values()) == 0
+        and sum(len(bot.sent) for bot in wechat_bots.values()) == 0,
+        '所有事件先暂存，触发时不发送',
     )
 
-    # 企业微信失败但 PushPlus 成功：整体仍算推送成功
-    wechat = FakeBot(success=False)
-    pushplus = FakeBot()
-    notifier._bots['nap_cn'] = wechat
-    notifier._pushplus_bots['nap_cn'] = pushplus
+    check(notifier.flush() is True, '运行结束时汇总发送成功')
+    pushplus_total = sum(len(bot.sent) for bot in pushplus_bots.values())
+    wechat_total = sum(len(bot.sent) for bot in wechat_bots.values())
+    check(pushplus_total == 1, f'多个目标、多条事件只通过 PushPlus 发一条，实得 {pushplus_total}')
+    check(wechat_total == 0, f'同时配置企业微信时不再重复发送，实得 {wechat_total}')
+
+    title, content, image = pushplus_bots['launcher'].sent[0]
+    check(title == SUMMARY_TITLE, '汇总使用统一标题')
+    check(image is None, 'PushPlus 汇总不携带图片')
     check(
-        notifier.notify('nap_cn', '完成', kind='finish') is True,
-        '任一渠道成功时整体返回成功',
+        '本次运行共记录 3 条状态' in content
+        and '检测到米哈游启动器可更新，已开始下载' in content
+        and '检测到崩坏3可更新，已开始下载' in content
+        and '崩坏3 更新游戏 完成' in content,
+        '一条正文包含全部事件',
     )
-    check(len(wechat.sent) == 1 and len(pushplus.sent) == 1, '一个渠道失败不影响另一渠道')
 
-    # 两个渠道都失败 → False
-    wechat = FakeBot(success=False)
-    pushplus = FakeBot(success=False)
-    notifier._bots['nap_cn'] = wechat
-    notifier._pushplus_bots['nap_cn'] = pushplus
+    # 全局配置优先于目标独立配置
+    global_cfg = FakeConfig(
+        enabled=False,
+        key='',
+        pushplus_enabled=True,
+        pushplus_token='global-token',
+        pushplus_targets={'launcher': (True, 'target-token', '')},
+    )
+    global_notifier = TargetNotifier(global_cfg, _quiet)
+    global_fake = FakeBot()
+    global_notifier._build_global_pushplus_bot = lambda: global_fake
+    global_notifier.notify('bh3_cn', '全局汇总目标测试', kind='info')
+    check(global_notifier.flush() is True, '使用全局 PushPlus 配置发送汇总')
     check(
-        notifier.notify('nap_cn', '完成', kind='finish') is False,
-        '两个渠道都失败时返回 False',
+        len(global_fake.sent) == 1 and global_fake.sent[0][0] == SUMMARY_TITLE,
+        '全局 PushPlus 配置优先于目标独立配置',
     )
 
-    # 测试推送只发送一条：即使五个目标、两个渠道都已配置
+    # 没有可用 PushPlus 配置时，回退到企业微信，同样只发一条
+    fallback_cfg = FakeConfig(
+        enabled=True,
+        key='',
+        targets={target: (True, 'wechat-key', '') for target in all_targets},
+        pushplus_enabled=True,
+        pushplus_token='',
+        pushplus_targets={},
+    )
+    fallback = TargetNotifier(fallback_cfg, _quiet)
+    fallback_wechat = {}
+    for target in all_targets:
+        fallback_wechat[target] = FakeBot()
+        fallback._bots[target] = fallback_wechat[target]
+        fallback._pushplus_bots[target] = None
+    fallback.notify('bh3_cn', '崩坏3 更新游戏 完成', kind='finish')
+    fallback.notify('launcher', '米哈游启动器：已更新完成', kind='finish')
+    check(fallback.flush() is True, '企业微信回退发送成功')
+    fallback_total = sum(len(bot.sent) for bot in fallback_wechat.values())
+    check(fallback_total == 1, f'回退企业微信时也只发一条，实得 {fallback_total}')
+    title, content, image = fallback_wechat['launcher'].sent[0]
+    check(title == SUMMARY_TITLE and image is None, '企业微信回退同样为纯文字汇总')
+    check('本次运行共记录 2 条状态' in content, '回退企业微信的正文同样合并两条状态')
+
+    # 优先渠道发送失败时也不改发企业微信，避免一次运行发出两处
+    failing_cfg = FakeConfig(
+        enabled=True,
+        key='',
+        targets={target: (True, 'wechat-key', '') for target in all_targets},
+        pushplus_enabled=True,
+        pushplus_targets={target: (True, 'push-token', '') for target in all_targets},
+    )
+    failing = TargetNotifier(failing_cfg, _quiet)
+    failing_wechat = {}
+    for target in all_targets:
+        failing._bots[target] = FakeBot()
+        failing_wechat[target] = failing._bots[target]
+        failing._pushplus_bots[target] = FakeBot(success=False)
+    failing.notify('bh3_cn', '崩坏3 更新游戏 完成', kind='finish')
+    check(failing.flush() is False, '汇总发送失败时 flush 返回 False')
+    check(
+        sum(len(bot.sent) for bot in failing_wechat.values()) == 0,
+        'PushPlus 失败后不会改发企业微信导致重复',
+    )
+
+
+def test_single_test_push() -> None:
+    section('6c. 测试推送只发送一条')
+
+    all_targets = consts.ALL_TARGETS
     all_cfg = FakeConfig(
         enabled=True,
-        targets={target: (True, 'wechat-key', '') for target in consts.ALL_TARGETS},
+        targets={target: (True, 'wechat-key', '') for target in all_targets},
         pushplus_enabled=True,
-        pushplus_targets={
-            target: (True, 'push-token', '') for target in consts.ALL_TARGETS
-        },
+        pushplus_targets={target: (True, 'push-token', '') for target in all_targets},
     )
     all_notifier = TargetNotifier(all_cfg, _quiet)
     wechat_bots = {}
     pushplus_bots = {}
-    for target in consts.ALL_TARGETS:
+    for target in all_targets:
         wechat_bots[target] = FakeBot()
         pushplus_bots[target] = FakeBot()
         all_notifier._bots[target] = wechat_bots[target]
@@ -439,7 +547,7 @@ def test_multi_channel_notify() -> None:
     check(wechat_total == 0, f'同时启用企业微信时也不重复发送，实得 {wechat_total} 条')
 
     # 兼容旧列表接口，但现在返回的列表也最多只有一条结果
-    for target in consts.ALL_TARGETS:
+    for target in all_targets:
         all_notifier._pushplus_bots[target] = FakeBot()
     outcomes = all_notifier.test_all()
     check(len(outcomes) == 1, f'test_all 兼容接口最多返回一条，实得 {len(outcomes)}')
@@ -449,10 +557,10 @@ def test_multi_channel_notify() -> None:
     )
 
     # 没有 PushPlus 时回退到企业微信，同样只发一条
-    wechat_cfg = FakeConfig(enabled=True, pushplus_enabled=False)
+    wechat_cfg = FakeConfig(enabled=True, key='', pushplus_enabled=False)
     wechat_notifier = TargetNotifier(wechat_cfg, _quiet)
     single_wechat_bots = {}
-    for target in consts.ALL_TARGETS:
+    for target in all_targets:
         single_wechat_bots[target] = FakeBot()
         wechat_notifier._bots[target] = single_wechat_bots[target]
         wechat_notifier._pushplus_bots[target] = None
@@ -779,8 +887,9 @@ def main() -> int:
     test_poll_texts_offline()
     test_notify_routing()
     test_pushplus_routing()
-    test_notify_gating()
-    test_multi_channel_notify()
+    test_notify_queue_and_flush()
+    test_merged_summary_delivery()
+    test_single_test_push()
     test_wechat_payload()
     test_pushplus_payload()
     test_wechat_image_compress()

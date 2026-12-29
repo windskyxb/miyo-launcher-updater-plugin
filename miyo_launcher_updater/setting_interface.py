@@ -230,7 +230,11 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
         # ---- 企业微信 ----
         self.wechat_enabled_opt = self._bind(
             column,
-            SwitchSettingCard(icon='', title='启用企业微信推送'),
+            SwitchSettingCard(
+                icon='',
+                title='启用企业微信推送',
+                content='备用渠道；没有可用 PushPlus 配置时发送运行汇总',
+            ),
             'wechat_enabled',
         )
 
@@ -239,7 +243,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             TextSettingCard(
                 icon='',
                 title='全局默认 Key',
-                content='下面某个目标没单独配置时回退用它',
+                content='汇总优先使用该全局机器人；留空则使用第一个独立目标配置',
                 input_placeholder='只填 key 后面那串',
                 input_max_width=320,
                 is_password=True,
@@ -264,8 +268,8 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
                 column,
                 SwitchSettingCard(
                     icon='',
-                    title=f'{label} 独立推送',
-                    content=f'{label}的消息单独推送到另一个群',
+                    title=f'{label} 独立推送（备用）',
+                    content='未配置全局企业微信时，汇总按顺序发送到第一个可用目标',
                 ),
                 f'wechat_target_enabled_{target}',
             )
@@ -287,7 +291,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             SwitchSettingCard(
                 icon='',
                 title='启用 PushPlus 推送',
-                content='与企业微信相互独立，可同时启用',
+                content='运行汇总优先使用 PushPlus；企业微信仅在没有可用 PushPlus 配置时使用',
             ),
             'pushplus_enabled',
         )
@@ -297,7 +301,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             TextSettingCard(
                 icon='',
                 title='全局默认 PushPlus Token',
-                content='在 pushplus.plus 微信扫码登录后获取；留空不推送',
+                content='在 pushplus.plus 微信扫码登录后获取；留空则回退到企业微信',
                 input_placeholder='只填 PushPlus token',
                 input_max_width=320,
                 is_password=True,
@@ -323,8 +327,8 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
                 column,
                 SwitchSettingCard(
                     icon='',
-                    title=f'{label} 独立 PushPlus',
-                    content='启用并填写 Token 后，该目标单独使用下方 PushPlus 配置',
+                    title=f'{label} 独立 PushPlus（备用）',
+                    content='未配置全局 PushPlus 时，汇总按顺序发送到第一个可用目标',
                 ),
                 f'pushplus_target_enabled_{target}',
             )
@@ -371,16 +375,6 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             column,
             SwitchSettingCard(icon='', title='出错时推送'),
             'notify_on_error',
-        )
-
-        self.attach_shot_opt = self._bind(
-            column,
-            SwitchSettingCard(
-                icon='',
-                title='附带截图',
-                content='仅企业微信支持；超过 1.8 MB 会自动缩图转 JPEG',
-            ),
-            'attach_screenshot',
         )
 
         self.test_push_opt = PushSettingCard(

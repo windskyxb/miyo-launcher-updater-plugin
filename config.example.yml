@@ -40,20 +40,23 @@ ready_delay: 1.0                     # 启动启动器后等界面加载的缓�
 switch_delay: 3.0                    # 复用已开着的启动器切换游戏页时的额外缓冲（秒）
 background_screenshot: true          # PrintWindow 截图；显卡驱动不兼容时改 false
 
-# ---------------------------------------------------------------- 企业微信推送
-wechat_enabled: false                # 总开关
+# ---------------------------------------------------------------- 通知合并
+# 每次运行最多发送一条纯文字汇总：优先 PushPlus；没有可用 PushPlus 配置时使用企业微信。
+# 两个渠道都配置时只发 PushPlus，不会重复发送，也不附带截图。
+
+# ---------------------------------------------------------------- 企业微信推送（备用渠道）
+wechat_enabled: false                # 企业微信渠道开关
 wechat_key: ''                       # 全局默认机器人 key
 wechat_webhook_url: ''               # 全局默认机器人完整地址（优先级高于 key）
 
-# 推送时机（只有确实检测到可更新内容时才会触发，无更新时完全静默）
+# 推送时机（决定哪些状态写入运行结束时的汇总；没有状态时完全静默）
 notify_on_start: true
 notify_on_finish: true
 notify_on_error: true
-attach_screenshot: true              # 仅企业微信附带截图；超过 1.8 MB 会自动缩图转 JPEG
+attach_screenshot: true              # 已停用，仅为兼容旧配置保留；汇总固定为纯文字
 
-# ---------------------------------------------------------------- 分目标机器人
-# 每个目标三项：enabled / key / url。enabled=true 且填了 key 或 url 才生效；
-# 否则该目标回退使用上面的全局默认机器人。
+# 企业微信独立目标：全局未配置时，按 启动器→绝区零→原神→星穹铁道→崩坏3 顺序
+# 选择第一个 enabled=true 且填了 key 或 url 的目标作为整轮汇总的发送目标。
 wechat_target_enabled_launcher: false
 wechat_target_key_launcher: ''
 wechat_target_url_launcher: ''
@@ -74,16 +77,16 @@ wechat_target_enabled_bh3_cn: false      # 崩坏3（启动参数 --game=bh3_cn�
 wechat_target_key_bh3_cn: ''
 wechat_target_url_bh3_cn: ''
 
-# ---------------------------------------------------------------- PushPlus 推送
-# 与企业微信开关相互独立，可只启用一个或同时启用。
+# ---------------------------------------------------------------- PushPlus 推送（优先渠道）
+# 配置了可用的 PushPlus 时会优先使用 PushPlus，不再发送到企业微信。
 # token 在 https://www.pushplus.plus 微信扫码登录后获取；topic 可选，留空只推给自己。
-# PushPlus 标准接口只发送文字，不支持上传本地截图（attach_screenshot 对它不生效）。
+# PushPlus 标准接口只发送文字，本插件的整轮汇总也不附带截图。
 pushplus_enabled: false
 pushplus_token: ''
 pushplus_topic: ''
 
-# 每个目标的独立 PushPlus：enabled=true 且填了 token 才生效；
-# 否则该目标回退使用上面的全局 PushPlus Token / 群组编码。
+# PushPlus 独立目标：仅当没有全局 PushPlus Token 时作为备用发送目标；
+# 按目标顺序选择第一个 enabled=true 且填了 token 的目标，不会按目标拆分成多条消息。
 pushplus_target_enabled_launcher: false
 pushplus_target_token_launcher: ''
 pushplus_target_topic_launcher: ''

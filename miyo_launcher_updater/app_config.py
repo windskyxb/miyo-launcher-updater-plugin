@@ -69,7 +69,6 @@ BINDABLE_PROPS: tuple[str, ...] = (
     'notify_on_start',
     'notify_on_finish',
     'notify_on_error',
-    'attach_screenshot',
     # 说明：button_* 是插件内部实现细节，不在设置界面暴露，
     # 因此不列入这里；需要时直接改 YAML 的 button_* 键。
 )
@@ -428,6 +427,7 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
     def notify_on_error(self, new_value: bool) -> None:
         self.update('notify_on_error', bool(new_value))
 
+    # 兼容旧配置保留；运行汇总固定为纯文字，已不再读取此开关。
     @property
     def attach_screenshot(self) -> bool:
         return _as_bool(self.get('attach_screenshot', True), True)

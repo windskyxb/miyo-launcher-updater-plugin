@@ -787,6 +787,61 @@ def test_factory(factory_module) -> None:
         traceback.print_exc()
 
 
+def test_notification_lifecycle(app_module) -> None:
+    section('7. 汇总推送生命周期（start reset / finish flush）')
+
+    class _Cfg:
+        action = 'update_all'
+        enabled_games = ['bh3_cn']
+
+    class _RunContext:
+        is_context_stop = False
+
+    class _Ctx:
+        ocr = None
+        current_instance_idx = 1
+        run_context = _RunContext()
+
+    class _FakeNotifier:
+        def __init__(self) -> None:
+            self.reset_calls = 0
+            self.flush_calls = 0
+
+        def reset(self) -> None:
+            self.reset_calls += 1
+
+        def flush(self) -> bool:
+            self.flush_calls += 1
+            return True
+
+    try:
+        app = app_module.MiYoLauncherUpdaterApp(_Ctx(), 1, 'one_dragon')
+        app.cfg = _Cfg()
+        fake = _FakeNotifier()
+        app.notifier = fake
+
+        app._reset_all()
+        check(fake.reset_calls == 1, f'开始新一轮时 reset 一次，实得 {fake.reset_calls}')
+
+        app._results = [
+            {
+                'title': '崩坏3 更新游戏 完成',
+                'message': '已更新到最新版本',
+                'success': True,
+                'no_update': False,
+                'skipped': False,
+            }
+        ]
+        result = app.finish()
+        check(fake.flush_calls == 1, f'结束节点 flush 一次汇总，实得 {fake.flush_calls}')
+        check(result.result == 1, '有成功状态时结束节点返回成功')
+    except Exception as exc:
+        check(False, f'汇总推送生命周期检查失败：{type(exc).__name__}: {exc}')
+        import traceback
+
+        traceback.print_exc()
+
+
 def main() -> int:
     print('米游启动器更新助手 —— 连线与配置测试（用 one_dragon 桩）')
 
@@ -803,6 +858,7 @@ def main() -> int:
     test_bindable_props(config_module)
     test_priority_first(factory_module)
     test_factory(factory_module)
+    test_notification_lifecycle(app_module)
 
     print(f'\n{"=" * 62}\n测试结果\n{"=" * 62}')
     if _failures:
