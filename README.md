@@ -318,8 +318,9 @@ Token 获取、群组编码等细节以 [PushPlus 消息接口文档](https://ww
 
 #### 测试推送
 
-配好后点设置页的**「测试推送」**，会给每个已配置的目标、每个已启用的渠道各发一条消息，
-并在卡片上显示 `成功数/总数` 和每条测试的 ✅/❌。
+配好后点设置页的**「测试推送」**，每次只发送**一条**测试消息：优先使用已配置的 PushPlus，
+没有可用的 PushPlus 配置时再使用企业微信；不会按目标或渠道重复发送。
+卡片和提示会显示实际测试的渠道及 ✅/❌ 结果。
 
 推送时机可分别开关：**开始下载时**、**完成时**、**出错时**。企业微信可选附带截图
 （超过 1.8 MB 会自动缩图转 JPEG）；PushPlus 始终只发文字。
@@ -391,8 +392,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.4.0
-git push origin v1.4.0
+git tag v1.4.1
+git push origin v1.4.1
 ```
 
 ---

@@ -387,7 +387,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             icon='',
             title='测试推送',
             text='发送测试消息',
-            content='给每个已配置的目标、每个已启用渠道各发一条',
+            content='只发送一条测试消息（优先 PushPlus，其次企业微信）',
         )
         self.test_push_opt.clicked.connect(self._on_test_push_clicked)
         column.add_widget(self.test_push_opt)
@@ -426,7 +426,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             except Exception as exc:
                 log.error(f'绑定配置项 {prop} 失败：{exc}', exc_info=True)
 
-        self.test_push_opt.setContent('给每个已配置的目标、每个已启用渠道各发一条')
+        self.test_push_opt.setContent('只发送一条测试消息（优先 PushPlus，其次企业微信）')
 
     # -------------------------------------------------------------- 业务
     def _on_test_push_clicked(self) -> None:
@@ -435,27 +435,24 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             return
 
         try:
-            outcomes = TargetNotifier(self.config, log.info).test_all()
+            result = TargetNotifier(self.config, log.info).test_once()
         except Exception as exc:
             log.error(f'测试推送失败：{exc}', exc_info=True)
             self.test_push_opt.setContent(f'❌ 测试推送异常：{exc}')
             return
 
-        if not outcomes:
-            self.test_push_opt.setContent('⚠️ 还没有配置任何机器人（全局或分目标都为空）')
+        if result is None:
+            self.test_push_opt.setContent('⚠️ 还没有配置可用的推送渠道（PushPlus 或企业微信）')
             return
 
-        ok = sum(1 for _label, passed in outcomes if passed)
-        total = len(outcomes)
-        detail = '、'.join(
-            f'{label}{"✅" if passed else "❌"}' for label, passed in outcomes
-        )
-        self.test_push_opt.setContent(f'{ok}/{total} 成功：{detail}')
+        label, passed = result
+        detail = f'{label}{"✅" if passed else "❌"}'
+        self.test_push_opt.setContent(f'测试消息：{detail}')
 
         try:
             self.show_info_bar(
                 title='测试推送',
-                content=f'{ok}/{total} 成功：{detail}',
+                content=f'仅发送一条测试消息：{detail}',
             )
         except Exception:
             pass

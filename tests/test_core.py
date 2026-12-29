@@ -411,7 +411,7 @@ def test_multi_channel_notify() -> None:
         '两个渠道都失败时返回 False',
     )
 
-    # 测试推送会为每个已配置的渠道各发一条
+    # 测试推送只发送一条：即使五个目标、两个渠道都已配置
     all_cfg = FakeConfig(
         enabled=True,
         targets={target: (True, 'wechat-key', '') for target in consts.ALL_TARGETS},
@@ -421,15 +421,52 @@ def test_multi_channel_notify() -> None:
         },
     )
     all_notifier = TargetNotifier(all_cfg, _quiet)
+    wechat_bots = {}
+    pushplus_bots = {}
     for target in consts.ALL_TARGETS:
-        all_notifier._bots[target] = FakeBot()
+        wechat_bots[target] = FakeBot()
+        pushplus_bots[target] = FakeBot()
+        all_notifier._bots[target] = wechat_bots[target]
+        all_notifier._pushplus_bots[target] = pushplus_bots[target]
+    result = all_notifier.test_once()
+    check(
+        result == ('米哈游启动器 · PushPlus', True),
+        f'测试推送优先选择 PushPlus 并返回渠道说明，实得 {result}',
+    )
+    pushplus_total = sum(len(bot.sent) for bot in pushplus_bots.values())
+    wechat_total = sum(len(bot.sent) for bot in wechat_bots.values())
+    check(pushplus_total == 1, f'只通过 PushPlus 发送一条，实得 {pushplus_total} 条')
+    check(wechat_total == 0, f'同时启用企业微信时也不重复发送，实得 {wechat_total} 条')
+
+    # 兼容旧列表接口，但现在返回的列表也最多只有一条结果
+    for target in consts.ALL_TARGETS:
         all_notifier._pushplus_bots[target] = FakeBot()
     outcomes = all_notifier.test_all()
-    check(len(outcomes) == 10, f'5 个目标的 2 个渠道共 10 条测试，实得 {len(outcomes)}')
+    check(len(outcomes) == 1, f'test_all 兼容接口最多返回一条，实得 {len(outcomes)}')
     check(
-        any(label.endswith('· PushPlus') and ok for label, ok in outcomes),
-        '测试结果包含 PushPlus 渠道',
+        outcomes[0][0].endswith('· PushPlus') and outcomes[0][1] is True,
+        '单条测试结果包含选中的 PushPlus 渠道',
     )
+
+    # 没有 PushPlus 时回退到企业微信，同样只发一条
+    wechat_cfg = FakeConfig(enabled=True, pushplus_enabled=False)
+    wechat_notifier = TargetNotifier(wechat_cfg, _quiet)
+    single_wechat_bots = {}
+    for target in consts.ALL_TARGETS:
+        single_wechat_bots[target] = FakeBot()
+        wechat_notifier._bots[target] = single_wechat_bots[target]
+        wechat_notifier._pushplus_bots[target] = None
+    result = wechat_notifier.test_once()
+    check(result == ('米哈游启动器', True), f'只配置企业微信时测试渠道正确，实得 {result}')
+    wechat_total = sum(len(bot.sent) for bot in single_wechat_bots.values())
+    check(wechat_total == 1, f'仅企业微信时也只发送一条，实得 {wechat_total} 条')
+
+    # 没有任何可用渠道 → 不发送并返回 None
+    none_notifier = TargetNotifier(
+        FakeConfig(enabled=False, key='', pushplus_enabled=False),
+        _quiet,
+    )
+    check(none_notifier.test_once() is None, '没有可用渠道时 test_once 返回 None')
 
 
 # ---------------------------------------------------------------- 微信推送

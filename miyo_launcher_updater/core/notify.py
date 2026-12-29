@@ -147,20 +147,35 @@ class TargetNotifier:
         return wechat_ok or pushplus_ok
 
     # ---------------------------------------------------------------- 测试
-    def test_all(self) -> list[tuple[str, bool]]:
-        """给每个已配置的目标、每个已启用渠道各发一条测试消息。"""
-        outcomes: list[tuple[str, bool]] = []
+    def test_once(self) -> Optional[tuple[str, bool]]:
+        """只发送一条测试消息。
+
+        优先使用已配置的 PushPlus；没有可用的 PushPlus 配置时再使用企业微信。
+        同一渠道内只选择按 ``ALL_TARGETS`` 顺序找到的第一个可用目标，
+        不会因为多个目标共用全局配置而重复发送。
+
+        Returns:
+            ``(渠道说明, 是否成功)``；没有任何可用渠道时返回 ``None``。
+        """
         for target in ALL_TARGETS:
-            label = TARGET_LABELS.get(target, target)
-            wechat_bot = self.bot_for(target)
-            if wechat_bot is not None and wechat_bot.configured:
-                ok = wechat_bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
-                outcomes.append((label, ok))
             pushplus_bot = self.pushplus_bot_for(target)
             if pushplus_bot is not None and pushplus_bot.configured:
+                label = f'{TARGET_LABELS.get(target, target)} · PushPlus'
                 ok = pushplus_bot.send(
-                    f'【测试】{label} · PushPlus',
+                    f'【测试】{label}',
                     '米游启动器更新助手推送测试 ✅',
                 )
-                outcomes.append((f'{label} · PushPlus', ok))
-        return outcomes
+                return label, ok
+
+        for target in ALL_TARGETS:
+            wechat_bot = self.bot_for(target)
+            if wechat_bot is not None and wechat_bot.configured:
+                label = TARGET_LABELS.get(target, target)
+                ok = wechat_bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
+                return label, ok
+        return None
+
+    def test_all(self) -> list[tuple[str, bool]]:
+        """兼容旧调用的列表返回值；现在最多包含一条测试结果。"""
+        result = self.test_once()
+        return [result] if result is not None else []
