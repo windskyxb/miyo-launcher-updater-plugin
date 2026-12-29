@@ -1,21 +1,50 @@
-# 米游启动器更新助手
+# 米游启动器更新助手（崩坏3适配 Fork）
 
 > 让一条龙顺手把「启动器 + 游戏本体」也更新掉——不用再手动点「更新游戏」干等几十分钟。
+
+本仓库是 [Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin)
+的第三方 Fork，在上游基础上补充了 **崩坏3国服（`bh3_cn`）** 的自动更新适配。
 
 这是 [绝区零一条龙（ZZZOD）](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) 的第三方插件。
 它通过 **OCR 识别 + 模拟点击** 操作米哈游启动器界面，把「更新启动器 / 预下载 / 更新游戏」这些
 原本必须人工盯着点的操作自动化，并支持把结果**按游戏分群**推送到企业微信。
 
-- 作者：**Herrscher**（[@Herrscher-x](https://github.com/Herrscher-x)）
-- 仓库：[Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin)
+- 原作者：**Herrscher**（[@Herrscher-x](https://github.com/Herrscher-x)）
+- 本 Fork 维护者：**windskyxb**（[@windskyxb](https://github.com/windskyxb)）
+- 本 Fork 仓库：[windskyxb/miyo-launcher-updater-plugin](https://github.com/windskyxb/miyo-launcher-updater-plugin)
 - 类型：一条龙内置应用（会出现在一条龙列表，可加入应用组随日常自动执行）
 - 依赖：**不需要额外安装任何东西**，只用主程序自带的库
 
 ---
 
+## 崩坏3适配说明
+
+本 Fork 在绝区零、原神、星穹铁道之外新增了崩坏3国服：
+
+| 项目 | 值 |
+|------|----|
+| 游戏 | 崩坏3（国服） |
+| 游戏标识 | `bh3_cn` |
+| 启动参数 | `--game=bh3_cn` |
+| 游戏进程名 | `BH3` |
+| 更新完成标志 | 界面重新出现「开始游戏」 |
+
+只想自动更新崩坏3时，在插件设置页把「运行模式」设为 **只更新游戏**（或 **全部更新**），
+并在「参与的游戏」中只勾选 **崩坏3（国服）** 即可。
+处理崩坏3时会执行：
+
+```text
+launcher.exe --game=bh3_cn
+```
+
+默认的「全部更新」顺序为：绝区零 → 原神 → 星穹铁道 → 崩坏3。
+如果你从旧版本升级，已保存的 `enabled_games` 不会自动追加 `bh3_cn`，需要手动勾选一次。
+
+---
+
 ## 它解决什么问题
 
-绝区零每次版本更新，正常流程是：打开米哈游启动器 → 点「更新游戏」→ 等几十分钟下载 →
+游戏每次版本更新，正常流程是：打开米哈游启动器 → 点「更新游戏」→ 等几十分钟下载 →
 再手动关掉启动器 → 回一条龙跑日常。这个过程：
 
 - **没法自动**：一条龙的日常只覆盖游戏内操作，管不到启动器
@@ -151,11 +180,26 @@ launcher.exe --game=bh3_cn       # 崩坏3国服；由启动器自己决定展�
 
 ## 安装
 
-**插件商店**（推荐）：一条龙 → 插件 → 插件商店 → 搜索「米游启动器更新助手」→ 订阅。
+本 Fork 目前未发布 GitHub Release，也不通过上游插件商店分发。如果你需要崩坏3适配，
+请使用本仓库源码构建的安装包；上游插件商店里的同名插件不一定包含本 Fork 的改动。
 
-**手动导入**：下载 Release 里的 `miyo_launcher_updater.zip`，在 插件 → 插件管理 → 导入 ZIP。
+### 构建 ZIP 后手动导入（当前可用）
 
-**开发版**：把本仓库克隆到 `plugins/.dev/miyo_launcher_updater/`，重启程序。
+需要 Windows 与 Python 3.11+，在仓库根目录执行：
+
+```shell
+git clone https://github.com/windskyxb/miyo-launcher-updater-plugin.git
+cd miyo-launcher-updater-plugin
+python tools/build_zip.py --repo .
+```
+
+脚本会生成 `dist/miyo_launcher_updater.zip`。然后在一条龙中打开
+**插件 → 插件管理 → 导入 ZIP**，选择该文件即可。
+
+### 开发版
+
+把本仓库克隆到 `<一条龙目录>/plugins/.dev/miyo_launcher_updater/`，重启程序。
+修改源码后需要重启一条龙，让插件重新加载。
 
 安装后，「**应用运行**」页和「**一条龙**」的应用列表里都会出现「米游启动器更新助手」。
 
@@ -259,8 +303,8 @@ launcher.exe --game=bh3_cn       # 崩坏3国服；由启动器自己决定展�
 
 1. **日志位置**：`<一条龙目录>/.log/log.txt`（界面日志面板是同一份内容）。
 2. **本插件每个阶段都有中文前缀**，能看出卡在哪一步 ——
-   `运行模式：` → `启动器路径：` → `【绝区零】打开启动器会话` → `【绝区零】检测预下载`
-   → `【绝区零】检测更新游戏` → `等待绝区零更新完成` → `执行汇总`。
+   `运行模式：` → `启动器路径：` → `【崩坏3】打开启动器会话` → `【崩坏3】检测预下载`
+   → `【崩坏3】检测更新游戏` → `等待崩坏3更新完成` → `执行汇总`。
 3. **节点内异常会打完整堆栈**：每个状态机节点都包了异常捕获，
    出错时会打印 `节点「xxx」执行异常：<原因>` 并附 `Traceback`。
 
@@ -303,10 +347,16 @@ python tools/validate_plugin.py --repo . --strict
 
 # 本地测试（不需要安装一条龙）
 python tests/test_core.py      # 核心层：匹配语义/坐标换算/推送分组/图片压缩/OCR 适配
-python tests/test_wiring.py    # 用 one_dragon 桩导入插件，校验状态机连线与 26 项配置绑定
+python tests/test_wiring.py    # 用 one_dragon 桩导入插件，校验状态机连线与全部配置绑定
 
 # 本地打包
 python tools/build_zip.py --repo .
+```
+
+在干净环境中运行测试前，需要先安装测试依赖（一条龙的运行环境通常已经自带）：
+
+```shell
+python -m pip install pillow psutil pywin32 requests numpy
 ```
 
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
@@ -320,7 +370,8 @@ git push origin v1.3.0
 
 ## 许可
 
-MIT。自动化思路与部分实现移植自
+MIT。本 Fork 的崩坏3适配改动同样以 MIT 许可发布；原有插件及自动化思路与部分实现来自
+[Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin) 与
 [March7thAssistant](https://github.com/moesnow/March7thAssistant)（版权归其原作者）。
 
 本项目与米哈游（miHoYo / HoYoverse）、与一条龙官方均无隶属关系。
