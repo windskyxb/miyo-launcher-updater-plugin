@@ -448,6 +448,7 @@ def test_merged_summary_delivery() -> None:
     check(image is None, 'PushPlus 汇总不携带图片')
     check(
         '本次运行共记录 3 条状态' in content
+        and '生成时间：' in content
         and '检测到米哈游启动器可更新，已开始下载' in content
         and '检测到崩坏3可更新，已开始下载' in content
         and '崩坏3 更新游戏 完成' in content,
@@ -545,6 +546,15 @@ def test_single_test_push() -> None:
     wechat_total = sum(len(bot.sent) for bot in wechat_bots.values())
     check(pushplus_total == 1, f'只通过 PushPlus 发送一条，实得 {pushplus_total} 条')
     check(wechat_total == 0, f'同时启用企业微信时也不重复发送，实得 {wechat_total} 条')
+    test_title, test_content, _image = pushplus_bots['launcher'].sent[0]
+    check(
+        test_title.startswith('【测试】米哈游启动器 · PushPlus · '),
+        f'PushPlus 测试标题包含渠道与唯一时间，实得 {test_title!r}',
+    )
+    check(
+        '发送时间：' in test_content,
+        'PushPlus 测试正文包含发送时间，避免被判为相同内容',
+    )
 
     # 兼容旧列表接口，但现在返回的列表也最多只有一条结果
     for target in all_targets:
@@ -655,6 +665,22 @@ def test_pushplus_payload() -> None:
         f'无 topic 时不附带 topic，空正文用标题兜底，实得 {payload}',
     )
 
+    # 独立测试方法同样带唯一时间，并保留真正的换行
+    response = MagicMock()
+    response.json.return_value = {'code': 200}
+    with patch(
+        'miyo_launcher_updater.core.pushplus.requests.post',
+        return_value=response,
+    ) as post:
+        ok = PushPlusBot(token='token-123').test()
+    payload = post.call_args.kwargs.get('json', {})
+    check(
+        ok is True
+        and '发送时间：' in payload.get('content', '')
+        and '\n发送时间：' in payload.get('content', ''),
+        'PushPlusBot.test 的测试消息包含时间并正确换行',
+    )
+
     # 空 token 不发网络请求
     with patch(
         'miyo_launcher_updater.core.pushplus.requests.post'
@@ -662,9 +688,13 @@ def test_pushplus_payload() -> None:
         ok = PushPlusBot(token='   ').send('标题')
     check(ok is False and not post.called, '空 token 时不发请求并返回 False')
 
-    # 业务码非 200：重试一次后返回 False，日志包含错误码与 msg，但不包含 token
+    # 业务码非 200：确定性拒绝不重试；日志同时包含 msg 和 data，不包含 token
     response = MagicMock()
-    response.json.return_value = {'code': 999, 'msg': 'token无效', 'data': None}
+    response.json.return_value = {
+        'code': 999,
+        'msg': '服务端验证错误',
+        'data': '请勿频繁推送相同内容',
+    }
     logs = []
     with patch(
         'miyo_launcher_updater.core.pushplus.requests.post',
@@ -674,20 +704,33 @@ def test_pushplus_payload() -> None:
             '标题', '正文', retries=2
         )
     check(ok is False, 'code 非 200 时返回 False')
-    check(post.call_count == 2, 'PushPlus 失败时按 retries 重试')
-    check(any('999' in line and 'token无效' in line for line in logs), '拒绝日志包含 code 和 msg')
+    check(post.call_count == 1, 'PushPlus 业务拒绝不重试，避免放大频率限制')
+    check(
+        any(
+            '999' in line
+            and '服务端验证错误' in line
+            and '请勿频繁推送相同内容' in line
+            for line in logs
+        ),
+        '拒绝日志同时包含 code、msg 和 data 具体原因',
+    )
     check(all('secret-token' not in line for line in logs), '失败日志不泄露 PushPlus token')
 
-    # 网络异常：返回 False 而不是抛出到更新流程
+    # 网络异常仍按 retries 重试，最终返回 False 而不是抛出到更新流程
     logs = []
-    with patch(
-        'miyo_launcher_updater.core.pushplus.requests.post',
-        side_effect=RuntimeError('network down'),
+    with (
+        patch(
+            'miyo_launcher_updater.core.pushplus.requests.post',
+            side_effect=RuntimeError('network down'),
+        ) as post,
+        patch('miyo_launcher_updater.core.pushplus.time.sleep') as sleep,
     ):
         ok = PushPlusBot(token='token-123', logger=logs.append).send(
-            '标题', '正文', retries=1
+            '标题', '正文', retries=2
         )
     check(ok is False, '网络异常时 PushPlus 返回 False')
+    check(post.call_count == 2, f'网络异常时按 retries 重试，实得 {post.call_count} 次')
+    sleep.assert_called_once_with(1.5)
     check(any('network down' in line for line in logs), '网络异常会写日志')
 
 

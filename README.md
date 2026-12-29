@@ -323,6 +323,10 @@ python tools/build_zip.py --repo .
 
 PushPlus 标准接口只支持文字；本插件的运行汇总也固定为纯文字，不会发送截图。
 PushPlus 返回 `code=200` 只代表它已受理请求，最终送达由 PushPlus 异步处理。
+PushPlus 对相同内容限制 1 小时最多 3 条，也有请求频率限制。测试消息和运行汇总都带
+毫秒级时间，避免被判定为重复内容；`code` 非 200 的业务拒绝不会自动重试。
+若仍被拒绝，请查看日志同一行的 `data`（`msg` 通常只是「服务端验证错误」），
+常见原因是「请勿频繁推送相同内容」或「推送频率过快」，按提示等待后再试。
 Token 获取、群组编码等细节以 [PushPlus 消息接口文档](https://www.pushplus.plus/doc/guide/api.html) 为准。
 
 #### 测试推送
@@ -356,6 +360,7 @@ Token 获取、群组编码等细节以 [PushPlus 消息接口文档](https://ww
 | `一条龙的 OCR 尚未初始化` | 主程序 OCR 模型没加载完就运行了插件。等主程序初始化完成后再试 |
 | 识别不到任何按钮，日志里 OCR 行数为 0 | 截图全黑 → 关掉「后台截图」改用前台抓屏；或启动器改版换了文案 → 改 YAML 的 `button_*` |
 | 日志里始终读不到某游戏 | 该游戏页面还没渲染完。适当调大 `ready_delay` / `switch_delay` |
+| `PushPlus 推送被拒绝：code=999 msg=服务端验证错误` | 看同一行末尾的 `data`：常见是「请勿频繁推送相同内容」或「推送频率过快」；等待限制解除，不要连续点击测试。Token 无效通常是 `code=903` |
 
 ---
 
@@ -401,8 +406,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.5.0
-git push origin v1.5.0
+git tag v1.5.1
+git push origin v1.5.1
 ```
 
 ---

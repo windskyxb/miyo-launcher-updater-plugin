@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Callable, Optional
 
 from .consts import ALL_TARGETS, TARGET_LABELS
@@ -25,9 +26,13 @@ CHANNEL_LABELS = {
 SUMMARY_TITLE = '米游启动器更新助手 · 本次运行汇总'
 
 
-def format_run_summary(events: list[dict]) -> str:
+def format_run_summary(events: list[dict], generated_at: Optional[str] = None) -> str:
     """把本轮暂存的状态格式化成一条纯文字汇总。"""
-    lines = [f'本次运行共记录 {len(events)} 条状态：']
+    timestamp = generated_at or datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]
+    lines = [
+        f'本次运行共记录 {len(events)} 条状态：',
+        f'生成时间：{timestamp}',
+    ]
     for index, event in enumerate(events, start=1):
         title = str(event.get('title', '') or '').strip()
         content = str(event.get('content', '') or '').strip()
@@ -219,8 +224,17 @@ class TargetNotifier:
         channel, target, bot = selected
         label = TARGET_LABELS.get(target, target)
         if channel == CHANNEL_PUSHPLUS:
-            label = f'{label} · {CHANNEL_LABELS[channel]}'
-        ok = bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
+            channel_label = CHANNEL_LABELS[channel]
+            label = f'{label} · {channel_label}'
+            stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]
+            # PushPlus 限制相同内容 1 小时最多 3 条；测试消息加入毫秒时间，
+            # 让每次点击都是新内容，也便于区分测试时间。
+            ok = bot.send(
+                f'【测试】{label} · {stamp}',
+                f'米游启动器更新助手推送测试 ✅\n发送时间：{stamp}',
+            )
+        else:
+            ok = bot.send(f'【测试】{label}', '米游启动器更新助手推送测试 ✅')
         return label, ok
 
     def test_all(self) -> list[tuple[str, bool]]:

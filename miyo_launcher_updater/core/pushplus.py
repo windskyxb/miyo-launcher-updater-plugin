@@ -10,7 +10,9 @@ PushPlus 的标准消息接口不支持上传本地图片，因此 ``image_bytes
 
 from __future__ import annotations
 
+import json
 import time
+from datetime import datetime
 from typing import Optional
 
 import requests
@@ -18,6 +20,11 @@ import requests
 PUSHPLUS_SEND_URL = 'https://www.pushplus.plus/send'
 DEFAULT_TIMEOUT = 20.0
 DEFAULT_TEMPLATE = 'txt'
+
+
+def _timestamp() -> str:
+    """生成带毫秒的时间文本，用于避开 PushPlus 的相同内容限制。"""
+    return datetime.now().strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]
 
 
 class PushPlusBot:
@@ -66,7 +73,13 @@ class PushPlusBot:
             payload['topic'] = self.topic
         return payload
 
-    def _post(self, payload: dict) -> bool:
+    def _post(self, payload: dict) -> Optional[bool]:
+        """发送一次请求并分类结果。
+
+        Returns:
+            ``True``：已受理；``False``：PushPlus 明确拒绝，不应重试；
+            ``None``：网络或响应异常，可以重试。
+        """
         try:
             response = requests.post(
                 PUSHPLUS_SEND_URL,
@@ -77,16 +90,22 @@ class PushPlusBot:
             data = response.json()
         except Exception as exc:  # 网络异常不应中断整轮更新
             self._log(f'PushPlus 推送失败：{exc}')
-            return False
+            return None
 
         if not isinstance(data, dict):
             self._log('PushPlus 推送返回格式异常')
-            return False
+            return None
 
         code = data.get('code')
         if str(code) != '200':
-            detail = data.get('msg') or data.get('data') or ''
-            self._log(f'PushPlus 推送被拒绝：code={code} msg={detail}')
+            msg = data.get('msg')
+            extra = data.get('data')
+            if not isinstance(extra, str):
+                extra = json.dumps(extra, ensure_ascii=False)
+            # code=999 的 msg 只是「服务端验证错误」，具体原因在 data 中
+            self._log(
+                f'PushPlus 推送被拒绝：code={code} msg={msg} data={extra}'
+            )
             return False
         return True
 
@@ -94,7 +113,7 @@ class PushPlusBot:
         """发送纯文本消息。"""
         if not self.configured:
             return False
-        return self._post(self._payload('', text))
+        return self._post(self._payload('', text)) is True
 
     def send(
         self,
@@ -113,12 +132,21 @@ class PushPlusBot:
 
         payload = self._payload(title, content)
         for attempt in range(max(1, retries)):
-            if self._post(payload):
+            result = self._post(payload)
+            if result is True:
                 return True
+            if result is False:
+                # Token 无效、频率限制、内容重复等业务拒绝重试也不会成功，
+                # 只会放大频率限制并产生重复的失败日志。
+                return False
             if attempt < retries - 1:
                 time.sleep(1.5)
         return False
 
     def test(self) -> bool:
         """发送一条测试消息，用于校验配置。"""
-        return self.send('米游启动器更新助手', 'PushPlus 推送测试成功 ✅')
+        now = _timestamp()
+        return self.send(
+            f'米游启动器更新助手 · 测试 {now}',
+            f'PushPlus 推送测试成功 ✅\n发送时间：{now}',
+        )
