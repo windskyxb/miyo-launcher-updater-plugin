@@ -10,6 +10,7 @@ from __future__ import annotations
 from enum import Enum
 
 #: 支持的游戏（对应 `launcher.exe --game=xxx`）。字典顺序 = 全部更新的执行顺序。
+#: 崩坏3国服使用 ``bh3_cn``，启动器参数为 ``--game=bh3_cn``，游戏进程为 BH3.exe。
 GAMES: dict[str, dict[str, str]] = {
     'nap_cn': {
         'name': '绝区零',
@@ -26,9 +27,14 @@ GAMES: dict[str, dict[str, str]] = {
         'full_name': '崩坏：星穹铁道（国服）',
         'process_name': 'StarRail',
     },
+    'bh3_cn': {
+        'name': '崩坏3',
+        'full_name': '崩坏3（国服）',
+        'process_name': 'BH3',
+    },
 }
 
-#: 推送目标标识：启动器自身 + 三个游戏
+#: 推送目标标识：启动器自身 + 四个游戏
 TARGET_LAUNCHER = 'launcher'
 ALL_TARGETS: tuple[str, ...] = (TARGET_LAUNCHER, *GAMES)
 

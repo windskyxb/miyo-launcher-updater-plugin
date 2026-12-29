@@ -386,7 +386,7 @@ def test_app_init(app_module) -> None:
 
     class _Cfg:
         action = 'update_all'
-        enabled_games = ['nap_cn', 'hk4e_cn', 'hkrpg_cn']
+        enabled_games = ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn']
         launcher_path = 'C:/x/launcher.exe'
         launcher_title = '米哈游启动器'
         launcher_process = 'HYP'
@@ -427,7 +427,7 @@ def test_app_init(app_module) -> None:
         check(app.need_check_game_win is False, 'need_check_game_win=False（不要求游戏窗口）')
         check(app.app_id == 'miyo_launcher_updater', 'app_id 与常量一致')
         check(app._want_launcher and app._want_predownload and app._want_update, '全部更新三个环节都启用')
-        check(len(app._games) == 3, f'目标游戏 3 个，实得 {len(app._games)}')
+        check(len(app._games) == 4, f'目标游戏 4 个，实得 {len(app._games)}')
         check(app._should_stop() is False, '_should_stop 在无停止信号时为 False')
 
         # 运行结果判定：没得更新 / 已停止都不算失败（只有真正出错才算）
@@ -474,14 +474,14 @@ def test_config(config_module) -> None:
     check(cfg.launcher_path == __file__, 'launcher_path 有值时直接使用')
 
     check(cfg.action == 'update_all', '默认 action = update_all')
-    check(len(cfg.enabled_games) == 3, '默认启用三个游戏')
+    check(len(cfg.enabled_games) == 4, '默认启用四个游戏')
     check(
-        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn'],
-        f'游戏顺序为 绝区零/原神/星穹铁道，实得 {cfg.enabled_games}',
+        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn'],
+        f'游戏顺序为 绝区零/原神/星穹铁道/崩坏3，实得 {cfg.enabled_games}',
     )
 
-    cfg.update('enabled_games', ['hkrpg_cn'])
-    check(cfg.enabled_games == ['hkrpg_cn'], 'enabled_games 只保留选定项')
+    cfg.update('enabled_games', ['bh3_cn'])
+    check(cfg.enabled_games == ['bh3_cn'], 'enabled_games 只保留选定的崩坏3')
 
     cfg.update('enabled_games', [])
     check(cfg.enabled_games == [], '显式空列表保持为空（设置页关掉所有游戏要生效）')
@@ -490,14 +490,30 @@ def test_config(config_module) -> None:
     check(cfg.enabled_games == ['nap_cn', 'hk4e_cn'], '多选按固定顺序返回')
 
     # 逐个游戏的布尔属性
-    cfg.update('enabled_games', ['nap_cn', 'hk4e_cn', 'hkrpg_cn'])
-    check(cfg.game_nap_cn is True and cfg.game_hkrpg_cn is True, '游戏开关初始为全开')
+    cfg.update('enabled_games', ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn'])
+    check(
+        cfg.game_nap_cn is True and cfg.game_hkrpg_cn is True and cfg.game_bh3_cn is True,
+        '游戏开关初始为全开',
+    )
     cfg.game_hkrpg_cn = False
-    check(cfg.enabled_games == ['nap_cn', 'hk4e_cn'], f'关掉星穹铁道生效，实得 {cfg.enabled_games}')
+    check(
+        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'bh3_cn'],
+        f'关掉星穹铁道生效，实得 {cfg.enabled_games}',
+    )
     cfg.game_hkrpg_cn = True
     check(
-        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn'],
+        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn'],
         f'重新打开后按固定顺序归位，实得 {cfg.enabled_games}',
+    )
+    cfg.game_bh3_cn = False
+    check(
+        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn'],
+        f'关掉崩坏3生效，实得 {cfg.enabled_games}',
+    )
+    cfg.game_bh3_cn = True
+    check(
+        cfg.enabled_games == ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn'],
+        f'重新打开崩坏3后按固定顺序归位，实得 {cfg.enabled_games}',
     )
 
     check(cfg.update_game_timeout_h == 12.0, '默认更新超时 12 小时')
@@ -542,6 +558,13 @@ def test_config(config_module) -> None:
     check(cfg.wechat_target('launcher')[2] == 'https://x', '目标 webhook 扁平属性可写')
     check(cfg.wechat_target_enabled_launcher is False, '目标 enabled 扁平属性与整体读法一致')
 
+    cfg.wechat_target_key_bh3_cn = 'hi3-key'
+    cfg.wechat_target_enabled_bh3_cn = True
+    check(
+        cfg.wechat_target('bh3_cn') == (True, 'hi3-key', ''),
+        '崩坏3目标机器人扁平属性与整体读法一致',
+    )
+
     check(cfg.wechat_enabled is False, '推送默认关闭')
     cfg.wechat_enabled = True
     check(cfg.wechat_enabled is True, '推送开关可写')
@@ -556,6 +579,7 @@ def test_config(config_module) -> None:
         'launcher_path',
         'wechat_enabled',
         'wechat_target_enabled_nap_cn',
+        'wechat_target_enabled_bh3_cn',
         'notify_on_finish',
     ):
         check(key in fresh.data, f'默认值包含 {key}')
@@ -571,6 +595,7 @@ def test_config(config_module) -> None:
         fresh.data.get('button_update_game') == '更新游戏',
         '按钮文字默认值落盘正确',
     )
+    check('bh3_cn' in fresh.data.get('enabled_games', []), '默认配置包含崩坏3')
     check(not fresh.ensure_defaults(), '第二次调用不再重复写入')
 
 

@@ -17,11 +17,12 @@
 # pre_download      只预下载游戏
 action: update_all
 
-# 参与运行的游戏，顺序即执行顺序（默认 绝区零 → 原神 → 星穹铁道）
+# 参与运行的游戏，顺序即执行顺序（默认 绝区零 → 原神 → 星穹铁道 → 崩坏3）
 enabled_games:
   - nap_cn
   - hk4e_cn
   - hkrpg_cn
+  - bh3_cn
 
 # ---------------------------------------------------------------- 启动器
 # 留空时自动探测：注册表 miHoYo\HYP / Cognosphere\HYP → 运行中的启动器进程
@@ -68,6 +69,10 @@ wechat_target_url_hk4e_cn: ''
 wechat_target_enabled_hkrpg_cn: false    # 星穹铁道
 wechat_target_key_hkrpg_cn: ''
 wechat_target_url_hkrpg_cn: ''
+
+wechat_target_enabled_bh3_cn: false      # 崩坏3（启动参数 --game=bh3_cn）
+wechat_target_key_bh3_cn: ''
+wechat_target_url_bh3_cn: ''
 
 # ---------------------------------------------------------------- 按钮文字（高级）
 # 这几项属于插件内部实现，**不在设置界面暴露**，只有启动器改版换了文案时才需要改。

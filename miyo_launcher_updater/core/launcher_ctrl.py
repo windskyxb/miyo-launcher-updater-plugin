@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import os
-import shlex
 import subprocess
 from typing import Optional
 
@@ -97,7 +96,9 @@ class LauncherController:
             return False
 
         folder = os.path.dirname(self.path) or '.'
-        args = shlex.split(f'--game={game}') if game else []
+        command = [self.path]
+        if game:
+            command.append(f'--game={game}')
         suffix = f' --game={game}' if game else ''
 
         flags = 0
@@ -106,7 +107,7 @@ class LauncherController:
 
         try:
             subprocess.Popen(
-                [self.path, *args],
+                command,
                 cwd=folder,
                 close_fds=True,
                 creationflags=flags,
@@ -118,8 +119,12 @@ class LauncherController:
 
         # 兜底：交给系统 shell 打开
         try:
-            os.startfile(self.path)  # type: ignore[attr-defined]
-            self._log('启动器已启动（shell 回退）')
+            # 回退时也必须带上原参数，否则会打开启动器的默认游戏页而不是目标游戏
+            if game:
+                os.startfile(self.path, arguments=f'--game={game}')  # type: ignore[attr-defined]
+            else:
+                os.startfile(self.path)  # type: ignore[attr-defined]
+            self._log(f'启动器已启动（shell 回退）{suffix}')
             return True
         except Exception as exc:
             self._log(f'启动启动器失败：{exc}')

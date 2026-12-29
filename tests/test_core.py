@@ -216,12 +216,14 @@ def test_notify_routing() -> None:
         targets={
             'nap_cn': (True, 'nap-key', ''),
             'hkrpg_cn': (True, 'star-key', ''),
+            'bh3_cn': (True, 'hi3-key', ''),
         }
     )
     notifier = TargetNotifier(cfg, _quiet)
 
     check(notifier.bot_for('nap_cn').key == 'nap-key', '绝区零使用独立 key')
     check(notifier.bot_for('hkrpg_cn').key == 'star-key', '星穹铁道使用独立 key')
+    check(notifier.bot_for('bh3_cn').key == 'hi3-key', '崩坏3使用独立 key')
     check(notifier.bot_for('hk4e_cn').key == 'global-key', '原神回退到全局默认 key')
     check(
         notifier.bot_for('launcher').key == 'global-key',
@@ -414,9 +416,17 @@ def test_ocr_adapter() -> None:
 def test_consts_sanity() -> None:
     section('10. 常量自洽性')
 
-    check(list(consts.GAMES) == ['nap_cn', 'hk4e_cn', 'hkrpg_cn'], '游戏顺序为 绝区零/原神/星穹铁道')
+    check(
+        list(consts.GAMES) == ['nap_cn', 'hk4e_cn', 'hkrpg_cn', 'bh3_cn'],
+        '游戏顺序为 绝区零/原神/星穹铁道/崩坏3',
+    )
     check(consts.ALL_TARGETS[0] == 'launcher', '推送目标首个是启动器')
-    check(len(consts.ALL_TARGETS) == 4, '共 4 个推送目标')
+    check(len(consts.ALL_TARGETS) == 5, '共 5 个推送目标')
+    check(
+        consts.GAMES['bh3_cn']
+        == {'name': '崩坏3', 'full_name': '崩坏3（国服）', 'process_name': 'BH3'},
+        '崩坏3使用 bh3_cn、BH3.exe 进程名',
+    )
     check(set(consts.DEFAULT_BUTTONS) >= {'update_game', 'start_game', 'pre_download'}, '关键按钮齐全')
     check(
         set(consts.BUTTON_LABELS) == set(consts.DEFAULT_BUTTONS),
@@ -426,6 +436,54 @@ def test_consts_sanity() -> None:
     check(
         all(meta['name'] and meta['full_name'] for meta in consts.GAMES.values()),
         '每个游戏都有名称',
+    )
+
+
+def test_launcher_start_argument() -> None:
+    section('11. 启动参数（崩坏3 → --game=bh3_cn）')
+
+    from unittest.mock import patch
+
+    from miyo_launcher_updater.core.launcher_ctrl import LauncherController
+
+    path = str(Path(__file__).resolve())
+    logs: list[str] = []
+    launcher = LauncherController(path=path, logger=logs.append)
+
+    with patch('miyo_launcher_updater.core.launcher_ctrl.subprocess.Popen') as popen:
+        started = launcher.start('bh3_cn')
+
+    command = popen.call_args.args[0] if popen.call_args else []
+    check(started, '启动器启动调用返回成功')
+    check(
+        command == [path, '--game=bh3_cn'],
+        f'崩坏3启动命令为 launcher.exe --game=bh3_cn，实得 {command}',
+    )
+    check(
+        any('--game=bh3_cn' in line for line in logs),
+        '启动日志记录了 --game=bh3_cn',
+    )
+
+    # Popen 失败时会回退到 os.startfile；回退路径也不能丢掉 --game 参数。
+    fallback_logs: list[str] = []
+    fallback = LauncherController(path=path, logger=fallback_logs.append)
+    with (
+        patch(
+            'miyo_launcher_updater.core.launcher_ctrl.subprocess.Popen',
+            side_effect=OSError('test fallback'),
+        ),
+        patch(
+            'miyo_launcher_updater.core.launcher_ctrl.os.startfile',
+            create=True,
+        ) as startfile,
+    ):
+        fallback_started = fallback.start('bh3_cn')
+
+    check(fallback_started, 'Popen 失败时 shell 回退仍返回成功')
+    check(
+        startfile.call_args is not None
+        and startfile.call_args.kwargs.get('arguments') == '--game=bh3_cn',
+        'shell 回退同样传递 --game=bh3_cn',
     )
 
 
@@ -442,6 +500,7 @@ def main() -> int:
     test_wechat_image_compress()
     test_ocr_adapter()
     test_consts_sanity()
+    test_launcher_start_argument()
 
     print(f'\n{"=" * 62}\n测试结果\n{"=" * 62}')
     if _failures:

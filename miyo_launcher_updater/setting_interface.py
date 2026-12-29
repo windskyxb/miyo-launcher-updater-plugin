@@ -85,6 +85,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
 
     def _build_left_column(self) -> QWidget:
         column = Column()
+        game_order = ' → '.join(meta['name'] for meta in consts.GAMES.values())
 
         # ---- 运行模式 ----
         self.action_opt = self._bind(
@@ -103,7 +104,7 @@ class MiYoLauncherUpdaterSettingInterface(VerticalScrollInterface, GroupIdMixin)
             MultiSelectionComboBoxSettingCard(
                 icon='',
                 title='参与的游戏',
-                content='按 绝区零 → 原神 → 星穹铁道 顺序处理',
+                content=f'按 {game_order} 顺序处理',
                 options_list=_GAME_ITEMS,
             ),
             'enabled_games',

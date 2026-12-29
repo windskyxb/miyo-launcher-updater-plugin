@@ -162,7 +162,7 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
     def enabled_games(self) -> list[str]:
         """参与运行的游戏 ID，按 ``consts.GAMES`` 的定义顺序返回。
 
-        * 配置里**没有这个键** → 默认三个游戏全选
+        * 配置里**没有这个键** → 默认全部游戏全选
         * 配置里是**明确的空列表** → 返回空，由应用在「开始」节点报错提示，
           不在这里悄悄回退成全选（否则设置界面上关掉所有游戏会看起来无效）
         """
@@ -445,6 +445,7 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
     game_nap_cn = _game_prop('nap_cn')
     game_hk4e_cn = _game_prop('hk4e_cn')
     game_hkrpg_cn = _game_prop('hkrpg_cn')
+    game_bh3_cn = _game_prop('bh3_cn')
 
     wechat_target_enabled_launcher = _target_prop('launcher', 'enabled')
     wechat_target_key_launcher = _target_prop('launcher', 'key')
@@ -461,3 +462,7 @@ class MiYoLauncherUpdaterConfig(ApplicationConfig):
     wechat_target_enabled_hkrpg_cn = _target_prop('hkrpg_cn', 'enabled')
     wechat_target_key_hkrpg_cn = _target_prop('hkrpg_cn', 'key')
     wechat_target_url_hkrpg_cn = _target_prop('hkrpg_cn', 'webhook_url')
+
+    wechat_target_enabled_bh3_cn = _target_prop('bh3_cn', 'enabled')
+    wechat_target_key_bh3_cn = _target_prop('bh3_cn', 'key')
+    wechat_target_url_bh3_cn = _target_prop('bh3_cn', 'webhook_url')
