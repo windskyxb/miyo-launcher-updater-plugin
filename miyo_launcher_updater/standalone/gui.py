@@ -27,7 +27,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     root = tk.Tk()
     root.title(f'{const.APP_NAME} · 独立版 {STANDALONE_VERSION}')
     root.geometry('1120x720')
-    root.minsize(960, 620)
+    root.minsize(1040, 620)
     try:
         root.option_add('*Font', ('Microsoft YaHei UI', 10))
         style = ttk.Style(root)
@@ -90,9 +90,16 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     def _sync_left_scrollregion(_event=None) -> None:
         left_canvas.configure(scrollregion=left_canvas.bbox('all'))
+        # 让可视宽度至少等于左侧控件的请求宽度，避免长输入框被滚动条裁掉。
+        required_width = max(540, left.winfo_reqwidth())
+        if int(float(left_canvas.cget('width'))) != required_width:
+            left_canvas.configure(width=required_width)
 
     def _sync_left_width(event) -> None:
-        left_canvas.itemconfigure(left_window, width=event.width)
+        left_canvas.itemconfigure(
+            left_window,
+            width=max(event.width, left.winfo_reqwidth()),
+        )
 
     left.bind('<Configure>', _sync_left_scrollregion)
     left_canvas.bind('<Configure>', _sync_left_width)
@@ -138,7 +145,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     row += 1
 
     section('启动器')
-    launcher_entry = ttk.Entry(left, textvariable=launcher_var, width=44)
+    launcher_entry = ttk.Entry(left, textvariable=launcher_var, width=36)
     add_row('启动器路径', launcher_entry)
 
     def auto_detect():
@@ -157,8 +164,8 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         row=row, column=1, sticky='e', pady=(0, 4)
     )
     row += 1
-    add_row('窗口标题', ttk.Entry(left, textvariable=launcher_title_var, width=44))
-    add_row('进程名', ttk.Entry(left, textvariable=launcher_process_var, width=44))
+    add_row('窗口标题', ttk.Entry(left, textvariable=launcher_title_var, width=36))
+    add_row('进程名', ttk.Entry(left, textvariable=launcher_process_var, width=36))
     add_row('更新超时（小时）', ttk.Entry(left, textvariable=timeout_var, width=16))
     add_row('轮询间隔（秒）', ttk.Entry(left, textvariable=poll_var, width=16))
     add_row('启动缓冲（秒）', ttk.Entry(left, textvariable=ready_var, width=16))
@@ -176,16 +183,16 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         variable=pushplus_enabled_var,
     ).grid(row=row, column=0, columnspan=2, sticky='w')
     row += 1
-    add_row('PushPlus Token', ttk.Entry(left, textvariable=pushplus_token_var, show='*', width=44))
-    add_row('群组编码（可选）', ttk.Entry(left, textvariable=pushplus_topic_var, width=44))
+    add_row('PushPlus Token', ttk.Entry(left, textvariable=pushplus_token_var, show='*', width=36))
+    add_row('群组编码（可选）', ttk.Entry(left, textvariable=pushplus_topic_var, width=36))
     ttk.Checkbutton(
         left,
         text='启用企业微信（备用渠道）',
         variable=wechat_enabled_var,
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
     row += 1
-    add_row('企业微信 Key', ttk.Entry(left, textvariable=wechat_key_var, show='*', width=44))
-    add_row('企业微信 Webhook', ttk.Entry(left, textvariable=wechat_url_var, width=44))
+    add_row('企业微信 Key', ttk.Entry(left, textvariable=wechat_key_var, show='*', width=36))
+    add_row('企业微信 Webhook', ttk.Entry(left, textvariable=wechat_url_var, width=36))
     ttk.Label(left, text='推送时机（决定哪些状态计入汇总）').grid(
         row=row, column=0, columnspan=2, sticky='w', pady=(4, 0)
     )
