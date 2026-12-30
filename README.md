@@ -4,7 +4,7 @@
 
 本仓库是 [Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin)
 的第三方 Fork，在上游基础上补充了 **崩坏3国服（`bh3_cn`）** 的自动更新适配，
-并新增了 **PushPlus** 推送通道。
+新增了 **PushPlus** 推送通道，并提供**不依赖一条龙的独立可执行程序**。
 
 这是 [绝区零一条龙（ZZZOD）](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) 的第三方插件。
 它通过 **OCR 识别 + 模拟点击** 操作米哈游启动器界面，把「更新启动器 / 预下载 / 更新游戏」这些
@@ -14,8 +14,9 @@
 - 原作者：**Herrscher**（[@Herrscher-x](https://github.com/Herrscher-x)）
 - 本 Fork 维护者：**windskyxb**（[@windskyxb](https://github.com/windskyxb)）
 - 本 Fork 仓库：[windskyxb/miyo-launcher-updater-plugin](https://github.com/windskyxb/miyo-launcher-updater-plugin)
-- 类型：一条龙内置应用（会出现在一条龙列表，可加入应用组随日常自动执行）
-- 依赖：**不需要额外安装任何东西**，只用主程序自带的库
+- 类型：一条龙插件 + 独立可执行程序
+- 插件依赖：**不需要额外安装任何东西**，只用主程序自带的库
+- 独立版依赖：单个 `miyo-updater.exe` 内置 Python、Tk 界面和 RapidOCR 模型，不需要一条龙或额外安装
 
 ---
 
@@ -69,6 +70,7 @@ launcher.exe --game=bh3_cn
 | **合并汇总推送** | 本轮启动器、预下载、各游戏的更新状态先暂存，运行结束时合并成**一条纯文字汇总**；不附带截图 |
 | **PushPlus／企业微信** | 每次汇总只选一个渠道：优先 PushPlus，没有可用 PushPlus 配置时使用企业微信；两者都配置也不会重复发送 |
 | 图形化设置页 | 运行模式、参与游戏、启动器路径、各类超时、推送配置，齿轮按钮里直接改 |
+| **独立可执行程序** | 同一套核心另有 `miyo-updater.exe`：不依赖一条龙、不需要先打开绝区零，带 Tk 设置界面和 RapidOCR |
 
 **无更新不打扰**：只有确实检测到可更新 / 可预下载的内容才会推送。
 这一轮什么都没得更新时，只写日志，一条推送都不发。
@@ -218,6 +220,54 @@ python tools/build_zip.py --repo .
   如果只想偶尔更新，建议先别在应用组里启用它，需要时单独点运行。
 - **应用组里已保存过顺序的用户**，新应用会按默认顺序出现在列表头部、初始为**禁用**，
   需要自己勾选启用；已有应用的顺序不会被打乱。
+
+---
+
+## 独立可执行程序（不依赖一条龙）
+
+如果不想把插件放进一条龙、或者不希望 `-o` 先启动并登录绝区零，可以直接使用独立版：
+它不导入 `one_dragon` / `one_dragon_qt`，不需要安装一条龙，更新时间也不需要绝区零处于运行状态。
+
+### 构建
+
+需要 Windows 与 Python 3.11+，在仓库根目录执行：
+
+```shell
+python -m pip install -r requirements-standalone.txt
+python tools/build_standalone.py
+```
+
+产物：
+
+- `dist/miyo-updater.exe`：单文件可执行程序，内置 Python 运行时、Tk 界面、onnxruntime 和 RapidOCR 中文模型。
+- `dist/miyo_updater_config.example.yml`：配置模板。
+
+### 图形界面
+
+直接双击 `miyo-updater.exe`，或不带参数运行。首次启动会在 exe 同级创建
+`miyo_updater_config.yml`，随后打开设置界面：
+
+- 选择运行模式、参与的游戏，确认启动器路径（可点「自动探测启动器」）。
+- 填写 PushPlus Token／可选群组编码，或企业微信 Key／Webhook；两条渠道仍只选一个，PushPlus 优先。
+- **保存设置**、**测试推送（1 条）**、**开始更新**、**停止**。
+- 右侧日志实时显示运行过程；运行结束时仍按本插件规则合并为一条纯文字汇总。
+
+### 命令行
+
+```shell
+miyo-updater.exe --version
+miyo-updater.exe --self-test          # 检查内置 RapidOCR 模型是否正常
+miyo-updater.exe --init-config        # 创建默认配置并打印位置
+miyo-updater.exe --test-push          # 只发送一条测试消息
+miyo-updater.exe --run --action update_game --game bh3_cn
+miyo-updater.exe --run --action update_all
+miyo-updater.exe --gui                # 强制打开图形界面
+```
+
+`--action` 和 `--game` 是本次运行的临时覆盖，不会写回配置文件；`--game` 可重复传入多个。
+`--config PATH` 可指定其它配置文件。没有 `--run`、`--test-push`、`--action` 或 `--game` 时默认打开图形界面。
+独立版与插件共用核心流程和配置键名；独立版默认使用同目录的 `miyo_updater_config.yml`，
+不会读取或修改一条龙的配置。
 
 ---
 
@@ -392,9 +442,13 @@ python tools/validate_plugin.py --repo . --strict
 # 本地测试（不需要安装一条龙）
 python tests/test_core.py      # 核心层：匹配语义/坐标换算/企业微信与 PushPlus 推送/图片压缩/OCR 适配
 python tests/test_wiring.py    # 用 one_dragon 桩导入插件，校验状态机连线与全部配置绑定
+python tests/test_standalone.py  # 独立版：配置、调度、CLI、RapidOCR（不加载 one_dragon）
 
-# 本地打包
+# 本地打包插件 ZIP
 python tools/build_zip.py --repo .
+
+# 构建独立单文件 EXE（需先安装 requirements-standalone.txt）
+python tools/build_standalone.py
 ```
 
 在干净环境中运行测试前，需要先安装测试依赖（一条龙的运行环境通常已经自带）：
@@ -406,8 +460,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.5.1
-git push origin v1.5.1
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 ---

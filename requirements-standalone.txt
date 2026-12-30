@@ -1,0 +1,9 @@
+# 独立版运行与构建依赖（Windows / Python 3.11+）
+pillow
+psutil
+pywin32
+requests
+numpy
+PyYAML
+rapidocr_onnxruntime==1.4.4
+pyinstaller>=6.0

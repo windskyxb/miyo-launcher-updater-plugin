@@ -1,0 +1,317 @@
+"""独立版的简单 Tk 图形界面：设置、测试推送、运行与停止。"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from .. import const
+from ..core import consts
+from ..core.launcher_ctrl import detect_launcher_path
+from ..core.notify import TargetNotifier
+from .cli import STANDALONE_VERSION
+from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
+from .runner import run_update
+
+
+def launch_gui(config_path: str | Path | None = None) -> None:
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    try:
+        cfg = StandaloneConfig(config_path)
+    except Exception as exc:
+        messagebox.showerror(const.APP_NAME, f'读取配置失败：{exc}')
+        return
+
+    root = tk.Tk()
+    root.title(f'{const.APP_NAME} · 独立版 {STANDALONE_VERSION}')
+    root.geometry('1120x720')
+    root.minsize(960, 620)
+    try:
+        root.option_add('*Font', ('Microsoft YaHei UI', 10))
+        style = ttk.Style(root)
+        style.configure('.', font=('Microsoft YaHei UI', 10))
+    except Exception:
+        pass
+
+    # ------------------------------------------------------------ 变量
+    label_to_action = {label: value for value, label in ACTION_LABELS.items()}
+    action_var = tk.StringVar(value=ACTION_LABELS.get(cfg.action, ACTION_LABELS['update_all']))
+    game_vars = {game: tk.BooleanVar(value=game in cfg.enabled_games) for game in consts.GAMES}
+    launcher_var = tk.StringVar(value=cfg.launcher_path)
+    launcher_title_var = tk.StringVar(value=cfg.launcher_title)
+    launcher_process_var = tk.StringVar(value=cfg.launcher_process)
+    timeout_var = tk.StringVar(value=str(cfg.update_game_timeout_h))
+    poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
+    ready_var = tk.StringVar(value=str(cfg.ready_delay))
+    bg_var = tk.BooleanVar(value=cfg.background_screenshot)
+    pushplus_enabled_var = tk.BooleanVar(value=cfg.pushplus_enabled)
+    pushplus_token_var = tk.StringVar(value=cfg.pushplus_token)
+    pushplus_topic_var = tk.StringVar(value=cfg.pushplus_topic)
+    wechat_enabled_var = tk.BooleanVar(value=cfg.wechat_enabled)
+    wechat_key_var = tk.StringVar(value=cfg.wechat_key)
+    wechat_url_var = tk.StringVar(value=cfg.wechat_webhook_url)
+    notify_start_var = tk.BooleanVar(value=cfg.notify_on_start)
+    notify_finish_var = tk.BooleanVar(value=cfg.notify_on_finish)
+    notify_error_var = tk.BooleanVar(value=cfg.notify_on_error)
+    status_var = tk.StringVar(value='就绪')
+
+    main = ttk.Frame(root, padding=10)
+    main.pack(fill='both', expand=True)
+    main.columnconfigure(0, weight=0)
+    main.columnconfigure(1, weight=1)
+    main.rowconfigure(0, weight=1)
+
+    left = ttk.Frame(main, padding=(0, 0, 10, 0))
+    left.grid(row=0, column=0, sticky='nsew')
+    right = ttk.Frame(main)
+    right.grid(row=0, column=1, sticky='nsew')
+    right.rowconfigure(0, weight=1)
+    right.columnconfigure(0, weight=1)
+
+    # ------------------------------------------------------------ 左侧设置
+    row = 0
+
+    def section(text: str):
+        nonlocal row
+        label = ttk.Label(left, text=text, font=('Microsoft YaHei UI', 10, 'bold'))
+        label.grid(row=row, column=0, columnspan=2, sticky='w', pady=(10, 4))
+        row += 1
+
+    def add_row(label: str, widget, pad=2):
+        nonlocal row
+        ttk.Label(left, text=label).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=pad)
+        widget.grid(row=row, column=1, sticky='we', pady=pad)
+        row += 1
+
+    section('运行')
+    action_box = ttk.Combobox(
+        left,
+        textvariable=action_var,
+        values=[ACTION_LABELS[key] for key in ACTION_OPTIONS],
+        state='readonly',
+        width=34,
+    )
+    add_row('运行模式', action_box)
+    ttk.Label(left, text='参与的游戏').grid(row=row, column=0, sticky='nw', padx=(0, 8))
+    games_frame = ttk.Frame(left)
+    games_frame.grid(row=row, column=1, sticky='w')
+    for index, (game, meta) in enumerate(consts.GAMES.items()):
+        ttk.Checkbutton(
+            games_frame,
+            text=meta['full_name'],
+            variable=game_vars[game],
+        ).grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
+    row += 1
+
+    section('启动器')
+    launcher_entry = ttk.Entry(left, textvariable=launcher_var, width=44)
+    add_row('启动器路径', launcher_entry)
+
+    def auto_detect():
+        try:
+            path = detect_launcher_path(launcher_process_var.get().strip() or 'HYP')
+        except Exception as exc:
+            path = None
+            append_log(f'自动探测启动器失败：{exc}')
+        if path:
+            launcher_var.set(path)
+            append_log(f'已自动探测启动器：{path}')
+        else:
+            append_log('未自动探测到启动器，请手动填写 launcher.exe 路径')
+
+    ttk.Button(left, text='自动探测启动器', command=auto_detect).grid(
+        row=row, column=1, sticky='e', pady=(0, 4)
+    )
+    row += 1
+    add_row('窗口标题', ttk.Entry(left, textvariable=launcher_title_var, width=44))
+    add_row('进程名', ttk.Entry(left, textvariable=launcher_process_var, width=44))
+    add_row('更新超时（小时）', ttk.Entry(left, textvariable=timeout_var, width=16))
+    add_row('轮询间隔（秒）', ttk.Entry(left, textvariable=poll_var, width=16))
+    add_row('启动缓冲（秒）', ttk.Entry(left, textvariable=ready_var, width=16))
+    ttk.Checkbutton(
+        left,
+        text='PrintWindow 后台截图（驱动不兼容时关闭）',
+        variable=bg_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
+    row += 1
+
+    section('通知（每轮合并为一条纯文字汇总）')
+    ttk.Checkbutton(
+        left,
+        text='启用 PushPlus（优先渠道）',
+        variable=pushplus_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w')
+    row += 1
+    add_row('PushPlus Token', ttk.Entry(left, textvariable=pushplus_token_var, show='*', width=44))
+    add_row('群组编码（可选）', ttk.Entry(left, textvariable=pushplus_topic_var, width=44))
+    ttk.Checkbutton(
+        left,
+        text='启用企业微信（备用渠道）',
+        variable=wechat_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
+    row += 1
+    add_row('企业微信 Key', ttk.Entry(left, textvariable=wechat_key_var, show='*', width=44))
+    add_row('企业微信 Webhook', ttk.Entry(left, textvariable=wechat_url_var, width=44))
+    ttk.Label(left, text='推送时机（决定哪些状态计入汇总）').grid(
+        row=row, column=0, columnspan=2, sticky='w', pady=(4, 0)
+    )
+    row += 1
+    timing = ttk.Frame(left)
+    timing.grid(row=row, column=0, columnspan=2, sticky='w')
+    ttk.Checkbutton(timing, text='开始下载', variable=notify_start_var).pack(side='left')
+    ttk.Checkbutton(timing, text='完成', variable=notify_finish_var).pack(side='left', padx=10)
+    ttk.Checkbutton(timing, text='出错', variable=notify_error_var).pack(side='left')
+    row += 1
+
+    # ------------------------------------------------------------ 右侧日志与按钮
+    log_box = tk.Text(right, wrap='word', state='disabled', font=('Microsoft YaHei UI', 9))
+    log_box.grid(row=0, column=0, sticky='nsew')
+    scroll = ttk.Scrollbar(right, orient='vertical', command=log_box.yview)
+    scroll.grid(row=0, column=1, sticky='ns')
+    log_box.configure(yscrollcommand=scroll.set)
+
+    buttons = ttk.Frame(right, padding=(0, 8, 0, 0))
+    buttons.grid(row=1, column=0, columnspan=2, sticky='ew')
+    save_btn = ttk.Button(buttons, text='保存设置')
+    test_btn = ttk.Button(buttons, text='测试推送（1 条）')
+    run_btn = ttk.Button(buttons, text='开始更新')
+    stop_btn = ttk.Button(buttons, text='停止', state='disabled')
+    save_btn.pack(side='left')
+    test_btn.pack(side='left', padx=8)
+    run_btn.pack(side='left')
+    stop_btn.pack(side='left', padx=8)
+    ttk.Label(buttons, textvariable=status_var).pack(side='right')
+
+    ttk.Label(
+        main,
+        text=f'配置文件：{cfg.file_path}',
+        foreground='#666666',
+    ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(8, 0))
+
+    stop_event = threading.Event()
+    busy = False
+
+    def append_log(message: str) -> None:
+        def _do():
+            try:
+                log_box.configure(state='normal')
+                log_box.insert('end', str(message).rstrip() + '\n')
+                log_box.see('end')
+                log_box.configure(state='disabled')
+            except tk.TclError:
+                pass
+
+        try:
+            root.after(0, _do)
+        except tk.TclError:
+            pass
+
+    def set_busy(value: bool) -> None:
+        nonlocal busy
+        busy = value
+        state = 'disabled' if value else 'normal'
+        save_btn.configure(state=state)
+        test_btn.configure(state=state)
+        run_btn.configure(state=state)
+        stop_btn.configure(state='normal' if value else 'disabled')
+        status_var.set('运行中…' if value else '就绪')
+
+    def save_config(show_error: bool = True) -> bool:
+        try:
+            timeout = max(0.1, float(timeout_var.get()))
+            poll = max(5.0, float(poll_var.get()))
+            ready = max(0.0, float(ready_var.get()))
+        except ValueError:
+            if show_error:
+                messagebox.showerror(const.APP_NAME, '超时/间隔/缓冲时间必须是数字')
+            return False
+        values = {
+            'action': label_to_action.get(action_var.get(), 'update_all'),
+            'enabled_games': [g for g in consts.GAMES if game_vars[g].get()],
+            'launcher_path': launcher_var.get().strip(),
+            'launcher_title': launcher_title_var.get().strip() or '米哈游启动器',
+            'launcher_process': launcher_process_var.get().strip() or 'HYP',
+            'update_game_timeout_h': timeout,
+            'poll_interval_s': poll,
+            'ready_delay': ready,
+            'background_screenshot': bool(bg_var.get()),
+            'pushplus_enabled': bool(pushplus_enabled_var.get()),
+            'pushplus_token': pushplus_token_var.get().strip(),
+            'pushplus_topic': pushplus_topic_var.get().strip(),
+            'wechat_enabled': bool(wechat_enabled_var.get()),
+            'wechat_key': wechat_key_var.get().strip(),
+            'wechat_webhook_url': wechat_url_var.get().strip(),
+            'notify_on_start': bool(notify_start_var.get()),
+            'notify_on_finish': bool(notify_finish_var.get()),
+            'notify_on_error': bool(notify_error_var.get()),
+        }
+        for key, value in values.items():
+            cfg.update(key, value, save=False)
+        try:
+            cfg.save()
+        except Exception as exc:
+            if show_error:
+                messagebox.showerror(const.APP_NAME, f'保存配置失败：{exc}')
+            append_log(f'保存配置失败：{exc}')
+            return False
+        append_log(f'设置已保存：{cfg.file_path}')
+        return True
+
+    def test_worker() -> None:
+        try:
+            result = TargetNotifier(cfg, append_log).test_once()
+            if result is None:
+                append_log('测试推送：还没有配置可用的 PushPlus 或企业微信')
+            else:
+                label, passed = result
+                append_log(f'测试推送：{label}{"✅" if passed else "❌"}')
+        except Exception as exc:
+            append_log(f'测试推送异常：{exc}')
+        finally:
+            root.after(0, lambda: set_busy(False))
+
+    def test_push() -> None:
+        if busy or not save_config():
+            return
+        set_busy(True)
+        threading.Thread(target=test_worker, daemon=True).start()
+
+    def run_worker() -> None:
+        try:
+            result = run_update(cfg, log=append_log, should_stop=stop_event.is_set)
+            append_log('本次运行成功' if result.success else '本次运行未成功')
+        except Exception as exc:
+            append_log(f'运行异常：{exc}')
+        finally:
+            root.after(0, lambda: set_busy(False))
+
+    def start_run() -> None:
+        if busy or not save_config():
+            return
+        stop_event.clear()
+        set_busy(True)
+        threading.Thread(target=run_worker, daemon=True).start()
+
+    def stop_run() -> None:
+        stop_event.set()
+        status_var.set('正在停止…')
+        append_log('收到停止请求，正在停止…')
+
+    def on_close() -> None:
+        stop_event.set()
+        root.destroy()
+
+    save_btn.configure(command=save_config)
+    test_btn.configure(command=test_push)
+    run_btn.configure(command=start_run)
+    stop_btn.configure(command=stop_run)
+    root.protocol('WM_DELETE_WINDOW', on_close)
+
+    append_log(f'{const.APP_NAME} 独立版 {STANDALONE_VERSION}')
+    append_log('独立运行，不依赖一条龙；更新时无需先打开绝区零。')
+    append_log('点击「测试推送」只发送一条；正式通知在运行结束时合并为一条纯文字汇总。')
+    if not cfg.launcher_path:
+        append_log('尚未找到启动器，请确认路径或点击「自动探测启动器」。')
+    root.mainloop()
