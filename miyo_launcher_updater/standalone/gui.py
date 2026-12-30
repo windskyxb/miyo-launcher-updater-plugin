@@ -13,6 +13,8 @@ from .cli import STANDALONE_VERSION
 from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
 from .runner import run_update
 
+AUTO_EXIT_DELAY_SECONDS = 5
+
 
 def launch_gui(config_path: str | Path | None = None) -> None:
     import tkinter as tk
@@ -46,6 +48,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
     ready_var = tk.StringVar(value=str(cfg.ready_delay))
     bg_var = tk.BooleanVar(value=cfg.background_screenshot)
+    auto_exit_var = tk.BooleanVar(value=cfg.auto_exit_after_run)
     pushplus_enabled_var = tk.BooleanVar(value=cfg.pushplus_enabled)
     pushplus_token_var = tk.StringVar(value=cfg.pushplus_token)
     pushplus_topic_var = tk.StringVar(value=cfg.pushplus_topic)
@@ -142,6 +145,12 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             text=meta['full_name'],
             variable=game_vars[game],
         ).grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
+    row += 1
+    ttk.Checkbutton(
+        left,
+        text=f'运行结束后自动退出（{AUTO_EXIT_DELAY_SECONDS} 秒倒计时）',
+        variable=auto_exit_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
     row += 1
 
     section('启动器')
@@ -290,6 +299,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             'poll_interval_s': poll,
             'ready_delay': ready,
             'background_screenshot': bool(bg_var.get()),
+            'auto_exit_after_run': bool(auto_exit_var.get()),
             'pushplus_enabled': bool(pushplus_enabled_var.get()),
             'pushplus_token': pushplus_token_var.get().strip(),
             'pushplus_topic': pushplus_topic_var.get().strip(),
@@ -331,6 +341,40 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         set_busy(True)
         threading.Thread(target=test_worker, daemon=True).start()
 
+    def finish_run_ui() -> None:
+        """更新任务结束后的界面收尾；可选倒计时自动退出。"""
+        if not auto_exit_var.get():
+            set_busy(False)
+            return
+
+        stop_btn.configure(state='disabled')
+        append_log(
+            f'运行结束，将在 {AUTO_EXIT_DELAY_SECONDS} 秒后自动退出'
+            '（关闭窗口可立即退出）'
+        )
+
+        def tick(remaining: int) -> None:
+            try:
+                if not root.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            if remaining <= 0:
+                append_log('自动退出程序')
+                on_close()
+                return
+            status_var.set(f'运行结束，{remaining} 秒后自动退出')
+            try:
+                root.after(1000, lambda: tick(remaining - 1))
+            except tk.TclError:
+                pass
+
+        status_var.set(f'运行结束，{AUTO_EXIT_DELAY_SECONDS} 秒后自动退出')
+        try:
+            root.after(1000, lambda: tick(AUTO_EXIT_DELAY_SECONDS - 1))
+        except tk.TclError:
+            pass
+
     def run_worker() -> None:
         try:
             result = run_update(cfg, log=append_log, should_stop=stop_event.is_set)
@@ -338,7 +382,10 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         except Exception as exc:
             append_log(f'运行异常：{exc}')
         finally:
-            root.after(0, lambda: set_busy(False))
+            try:
+                root.after(0, finish_run_ui)
+            except tk.TclError:
+                pass
 
     def start_run() -> None:
         if busy or not save_config():

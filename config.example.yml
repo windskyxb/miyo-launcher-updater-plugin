@@ -53,6 +53,8 @@ wechat_webhook_url: ''               # 全局默认机器人完整地址（优�
 notify_on_start: true
 notify_on_finish: true
 notify_on_error: true
+# 仅独立版 GUI 生效：更新任务结束后倒计时 5 秒自动退出；测试推送后不会退出
+auto_exit_after_run: true
 attach_screenshot: true              # 已停用，仅为兼容旧配置保留；汇总固定为纯文字
 
 # 企业微信独立目标：全局未配置时，按 启动器→绝区零→原神→星穹铁道→崩坏3 顺序

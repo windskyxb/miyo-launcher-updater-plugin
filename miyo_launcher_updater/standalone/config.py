@@ -110,6 +110,7 @@ class StandaloneConfig:
             'ready_delay': 1.0,
             'switch_delay': 3.0,
             'background_screenshot': True,
+            'auto_exit_after_run': True,
             'wechat_enabled': False,
             'wechat_key': '',
             'wechat_webhook_url': '',
@@ -251,6 +252,15 @@ class StandaloneConfig:
     @background_screenshot.setter
     def background_screenshot(self, value: bool) -> None:
         self.update('background_screenshot', bool(value))
+
+    @property
+    def auto_exit_after_run(self) -> bool:
+        """独立版 GUI：更新任务结束后是否自动退出程序。"""
+        return _as_bool(self.get('auto_exit_after_run', True), True)
+
+    @auto_exit_after_run.setter
+    def auto_exit_after_run(self, value: bool) -> None:
+        self.update('auto_exit_after_run', bool(value))
 
     # ---------------------------------------------------------------- 推送
     @property

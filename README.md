@@ -251,6 +251,7 @@ python tools/build_standalone.py
 - 填写 PushPlus Token／可选群组编码，或企业微信 Key／Webhook；两条渠道仍只选一个，PushPlus 优先。
 - **保存设置**、**测试推送（1 条）**、**开始更新**、**停止**。
 - 左侧设置区带独立竖向滚动条并支持鼠标滚轮；可视宽度会适配控件，输入框不会被滚动条遮挡，能滚动到全部配置项。
+- 勾选 **运行结束后自动退出**（默认开启，对应 `auto_exit_after_run`）：无论更新成功、失败还是手动停止，结束后显示 5 秒倒计时并自动关闭程序；取消勾选则运行结束后保留窗口。测试推送后不会自动退出。
 - 右侧日志实时显示运行过程；运行结束时仍按本插件规则合并为一条纯文字汇总。
 
 ### 命令行
@@ -461,8 +462,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.6.2
-git push origin v1.6.2
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 ---

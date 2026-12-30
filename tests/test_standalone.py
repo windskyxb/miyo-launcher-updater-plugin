@@ -55,6 +55,7 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
         '默认启用四款游戏',
     )
     check(cfg.pushplus_enabled is False and cfg.wechat_enabled is False, '推送默认关闭')
+    check(cfg.auto_exit_after_run is True, '运行结束后自动退出默认开启')
     check(cfg.button('start_game') == '开始游戏', '默认按钮文案存在')
 
     cfg.update('action', 'update_game')
@@ -64,6 +65,7 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     cfg.update('pushplus_token', 'test-token')
     cfg.update('pushplus_topic', 'test-topic')
     cfg.update('notify_on_start', False)
+    cfg.update('auto_exit_after_run', False)
 
     reloaded = StandaloneConfig(path)
     check(reloaded.action == 'update_game', 'action 可持久化')
@@ -71,6 +73,7 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(reloaded.pushplus_enabled and reloaded.pushplus_token == 'test-token', 'PushPlus 配置可持久化')
     check(reloaded.pushplus_topic == 'test-topic', 'PushPlus 群组编码可持久化')
     check(reloaded.notify_on_start is False, '通知时机开关可持久化')
+    check(reloaded.auto_exit_after_run is False, '自动退出开关可持久化')
     check(reloaded.button('start_game') == '开始游戏', '重载后按钮默认值仍可用')
 
 
