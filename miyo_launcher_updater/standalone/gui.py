@@ -63,8 +63,40 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     main.columnconfigure(1, weight=1)
     main.rowconfigure(0, weight=1)
 
-    left = ttk.Frame(main, padding=(0, 0, 10, 0))
-    left.grid(row=0, column=0, sticky='nsew')
+    # 左侧配置比窗口高：放进带独立滚动条的 Canvas，避免底部配置被截断。
+    left_container = ttk.Frame(main)
+    left_container.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
+    left_container.rowconfigure(0, weight=1)
+    left_container.columnconfigure(0, weight=1)
+    left_canvas = tk.Canvas(
+        left_container,
+        width=540,
+        highlightthickness=0,
+        borderwidth=0,
+        background=root.cget('background'),
+        yscrollincrement=24,
+    )
+    left_scroll = ttk.Scrollbar(
+        left_container,
+        orient='vertical',
+        command=left_canvas.yview,
+    )
+    left_canvas.configure(yscrollcommand=left_scroll.set)
+    left_canvas.grid(row=0, column=0, sticky='nsew')
+    left_scroll.grid(row=0, column=1, sticky='ns')
+
+    left = ttk.Frame(left_canvas, padding=(0, 0, 10, 0))
+    left_window = left_canvas.create_window((0, 0), window=left, anchor='nw')
+
+    def _sync_left_scrollregion(_event=None) -> None:
+        left_canvas.configure(scrollregion=left_canvas.bbox('all'))
+
+    def _sync_left_width(event) -> None:
+        left_canvas.itemconfigure(left_window, width=event.width)
+
+    left.bind('<Configure>', _sync_left_scrollregion)
+    left_canvas.bind('<Configure>', _sync_left_width)
+
     right = ttk.Frame(main)
     right.grid(row=0, column=1, sticky='nsew')
     right.rowconfigure(0, weight=1)
@@ -164,6 +196,20 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     ttk.Checkbutton(timing, text='完成', variable=notify_finish_var).pack(side='left', padx=10)
     ttk.Checkbutton(timing, text='出错', variable=notify_error_var).pack(side='left')
     row += 1
+
+    def _on_left_mousewheel(event):
+        if event.delta:
+            steps = -int(event.delta / 120)
+            left_canvas.yview_scroll(steps if steps else (-1 if event.delta > 0 else 1), 'units')
+        return 'break'
+
+    def _bind_left_mousewheel(widget) -> None:
+        widget.bind('<MouseWheel>', _on_left_mousewheel, add='+')
+        for child in widget.winfo_children():
+            _bind_left_mousewheel(child)
+
+    _bind_left_mousewheel(left)
+    left_canvas.yview_moveto(0.0)
 
     # ------------------------------------------------------------ 右侧日志与按钮
     log_box = tk.Text(right, wrap='word', state='disabled', font=('Microsoft YaHei UI', 9))

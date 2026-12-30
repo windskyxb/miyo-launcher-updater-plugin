@@ -250,6 +250,7 @@ python tools/build_standalone.py
 - 选择运行模式、参与的游戏，确认启动器路径（可点「自动探测启动器」）。
 - 填写 PushPlus Token／可选群组编码，或企业微信 Key／Webhook；两条渠道仍只选一个，PushPlus 优先。
 - **保存设置**、**测试推送（1 条）**、**开始更新**、**停止**。
+- 左侧设置区带独立竖向滚动条并支持鼠标滚轮；窗口较小时也能滚动到全部配置项。
 - 右侧日志实时显示运行过程；运行结束时仍按本插件规则合并为一条纯文字汇总。
 
 ### 命令行
@@ -460,8 +461,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.6.0
-git push origin v1.6.0
+git tag v1.6.1
+git push origin v1.6.1
 ```
 
 ---
