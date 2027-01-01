@@ -12,10 +12,8 @@ from ..core.notify import TargetNotifier
 from .cli import STANDALONE_VERSION
 from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
 from .profiles import (
-    PROFILE_MIHOYO,
-    PROFILES,
+    PROFILE_AZUR_PROMILIA,
     detect_launcher_path_for_profile,
-    get_profile,
 )
 from .runner import run_update
 
@@ -45,13 +43,14 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     # ------------------------------------------------------------ 变量
     label_to_action = {label: value for value, label in ACTION_LABELS.items()}
-    label_to_profile = {p.label: key for key, p in PROFILES.items()}
     action_var = tk.StringVar(value=ACTION_LABELS.get(cfg.action, ACTION_LABELS['update_all']))
-    profile_var = tk.StringVar(value=get_profile(cfg.launcher_type).label)
+    mihoyo_enabled_var = tk.BooleanVar(value=cfg.mihoyo_enabled)
+    azur_enabled_var = tk.BooleanVar(value=cfg.azur_promilia_enabled)
     game_vars = {game: tk.BooleanVar(value=game in cfg.enabled_games) for game in consts.GAMES}
     launcher_var = tk.StringVar(value=cfg.launcher_path)
     launcher_title_var = tk.StringVar(value=cfg.launcher_title)
     launcher_process_var = tk.StringVar(value=cfg.launcher_process)
+    azur_launcher_var = tk.StringVar(value=cfg.azur_promilia_launcher_path)
     timeout_var = tk.StringVar(value=str(cfg.update_game_timeout_h))
     poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
     ready_var = tk.StringVar(value=str(cfg.ready_delay))
@@ -136,14 +135,6 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         row += 1
 
     section('运行')
-    profile_box = ttk.Combobox(
-        left,
-        textvariable=profile_var,
-        values=[p.label for p in PROFILES.values()],
-        state='readonly',
-        width=34,
-    )
-    add_row('启动器类型', profile_box)
     action_box = ttk.Combobox(
         left,
         textvariable=action_var,
@@ -152,58 +143,97 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         width=34,
     )
     add_row('运行模式', action_box)
-    games_label = ttk.Label(left, text='参与的游戏')
-    games_label.grid(row=row, column=0, sticky='nw', padx=(0, 8))
-    games_frame = ttk.Frame(left)
-    games_frame.grid(row=row, column=1, sticky='w')
-    game_checks = []
-    for index, (game, meta) in enumerate(consts.GAMES.items()):
-        check = ttk.Checkbutton(
-            games_frame,
-            text=meta['full_name'],
-            variable=game_vars[game],
-        )
-        check.grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
-        game_checks.append(check)
-    row += 1
     ttk.Checkbutton(
         left,
         text=f'运行结束后自动退出（{AUTO_EXIT_DELAY_SECONDS} 秒倒计时）',
         variable=auto_exit_var,
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
     row += 1
+    ttk.Label(
+        left,
+        text='同时勾选两个启动器时，一次运行依次检查，共用一条汇总通知。',
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(2, 0))
+    row += 1
 
-    section('启动器')
+    section('米哈游启动器')
+    ttk.Checkbutton(
+        left,
+        text='同时检查米哈游启动器及下方所选游戏',
+        variable=mihoyo_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w')
+    row += 1
     launcher_entry = ttk.Entry(left, textvariable=launcher_var, width=36)
     add_row('启动器路径', launcher_entry)
 
-    def auto_detect():
+    def auto_detect_mihoyo():
         try:
-            profile_key = label_to_profile.get(profile_var.get(), PROFILE_MIHOYO)
-            path = detect_launcher_path_for_profile(profile_key)
-            if profile_key == PROFILE_MIHOYO and not path:
-                path = detect_launcher_path(launcher_process_var.get().strip() or 'HYP')
+            path = detect_launcher_path(launcher_process_var.get().strip() or 'HYP')
         except Exception as exc:
             path = None
-            append_log(f'自动探测启动器失败：{exc}')
+            append_log(f'自动探测米哈游启动器失败：{exc}')
         if path:
             launcher_var.set(path)
-            append_log(f'已自动探测启动器：{path}')
+            append_log(f'已自动探测米哈游启动器：{path}')
         else:
-            append_log('未自动探测到启动器，请手动填写 launcher.exe 路径')
+            append_log('未自动探测到米哈游启动器，请手动填写 launcher.exe 路径')
 
-    ttk.Button(left, text='自动探测启动器', command=auto_detect).grid(
+    ttk.Button(left, text='自动探测米哈游启动器', command=auto_detect_mihoyo).grid(
         row=row, column=1, sticky='e', pady=(0, 4)
     )
     row += 1
     add_row('窗口标题', ttk.Entry(left, textvariable=launcher_title_var, width=36))
     add_row('进程名', ttk.Entry(left, textvariable=launcher_process_var, width=36))
+    games_label = ttk.Label(left, text='参与的游戏')
+    games_label.grid(row=row, column=0, sticky='nw', padx=(0, 8))
+    games_frame = ttk.Frame(left)
+    games_frame.grid(row=row, column=1, sticky='w')
+    for index, (game, meta) in enumerate(consts.GAMES.items()):
+        ttk.Checkbutton(
+            games_frame,
+            text=meta['full_name'],
+            variable=game_vars[game],
+        ).grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
+    row += 1
+
+    section('蓝色星原启动器')
+    ttk.Checkbutton(
+        left,
+        text='同时检查蓝色星原：旅谣更新',
+        variable=azur_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w')
+    row += 1
+    add_row('启动器路径', ttk.Entry(left, textvariable=azur_launcher_var, width=36))
+
+    def auto_detect_azur():
+        try:
+            path = detect_launcher_path_for_profile(PROFILE_AZUR_PROMILIA)
+        except Exception as exc:
+            path = None
+            append_log(f'自动探测蓝色星原启动器失败：{exc}')
+        if path:
+            azur_launcher_var.set(path)
+            append_log(f'已自动探测蓝色星原启动器：{path}')
+        else:
+            append_log('未自动探测到蓝色星原启动器，请手动填写 launcher.exe 路径')
+
+    ttk.Button(left, text='自动探测蓝色星原启动器', command=auto_detect_azur).grid(
+        row=row, column=1, sticky='e', pady=(0, 4)
+    )
+    row += 1
+    ttk.Label(
+        left,
+        text='窗口：蓝色星原：旅谣　进程：launcher.exe　不使用 --game',
+        foreground='#666666',
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
+    row += 1
+
+    section('等待与界面')
     add_row('更新超时（小时）', ttk.Entry(left, textvariable=timeout_var, width=16))
     add_row('轮询间隔（秒）', ttk.Entry(left, textvariable=poll_var, width=16))
     add_row('启动缓冲（秒）', ttk.Entry(left, textvariable=ready_var, width=16))
     ttk.Checkbutton(
         left,
-        text='PrintWindow 后台截图（驱动不兼容时关闭）',
+        text='PrintWindow 后台截图（仅米哈游；蓝色星原固定前台截图）',
         variable=bg_var,
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
     row += 1
@@ -249,27 +279,6 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     _bind_left_mousewheel(left)
     left_canvas.yview_moveto(0.0)
-
-    def on_profile_changed(_event=None) -> None:
-        profile_key = label_to_profile.get(profile_var.get(), PROFILE_MIHOYO)
-        profile = get_profile(profile_key)
-        launcher_title_var.set(profile.default_title)
-        launcher_process_var.set(profile.default_process)
-        path = detect_launcher_path_for_profile(profile_key)
-        launcher_var.set(path or '')
-        state = 'normal' if profile.needs_game_arg else 'disabled'
-        for check in game_checks:
-            check.configure(state=state)
-        games_label.configure(
-            text='参与的游戏' if profile.needs_game_arg else '参与的游戏（单游戏）'
-        )
-        append_log(f'启动器类型已切换为：{profile.label}')
-
-    profile_box.bind('<<ComboboxSelected>>', on_profile_changed)
-    if cfg.needs_game_arg is False:
-        for check in game_checks:
-            check.configure(state='disabled')
-        games_label.configure(text='参与的游戏（单游戏）')
 
     # ------------------------------------------------------------ 右侧日志与按钮
     log_box = tk.Text(right, wrap='word', state='disabled', font=('Microsoft YaHei UI', 9))
@@ -334,12 +343,15 @@ def launch_gui(config_path: str | Path | None = None) -> None:
                 messagebox.showerror(const.APP_NAME, '超时/间隔/缓冲时间必须是数字')
             return False
         values = {
-            'launcher_type': label_to_profile.get(profile_var.get(), PROFILE_MIHOYO),
+            'mihoyo_enabled': bool(mihoyo_enabled_var.get()),
+            'azur_promilia_enabled': bool(azur_enabled_var.get()),
             'action': label_to_action.get(action_var.get(), 'update_all'),
             'enabled_games': [g for g in consts.GAMES if game_vars[g].get()],
             'launcher_path': launcher_var.get().strip(),
             'launcher_title': launcher_title_var.get().strip() or '米哈游启动器',
             'launcher_process': launcher_process_var.get().strip() or 'HYP',
+            'azur_promilia_launcher_path': azur_launcher_var.get().strip(),
+            # 两个启动器共用超时、推送等设置；蓝色星原的按钮文案由 profile 固定映射。
             'update_game_timeout_h': timeout,
             'poll_interval_s': poll,
             'ready_delay': ready,

@@ -7,6 +7,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -21,6 +23,7 @@ from miyo_launcher_updater.standalone.config import StandaloneConfig  # noqa: E4
 from miyo_launcher_updater.standalone.profiles import (  # noqa: E402
     PROFILE_AZUR_PROMILIA,
     PROFILE_MIHOYO,
+    ProfileConfig,
     detect_azur_launcher_path,
 )
 from miyo_launcher_updater.standalone.runner import run_update  # noqa: E402
@@ -61,6 +64,10 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     )
     check(cfg.pushplus_enabled is False and cfg.wechat_enabled is False, '推送默认关闭')
     check(cfg.auto_exit_after_run is True, '运行结束后自动退出默认开启')
+    check(
+        cfg.mihoyo_enabled is True and hasattr(cfg, 'azur_promilia_enabled'),
+        '米哈游默认启用，新配置同时提供蓝色星原开关',
+    )
     check(cfg.button('start_game') == '开始游戏', '默认按钮文案存在')
 
     cfg.update('action', 'update_game')
@@ -71,6 +78,9 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     cfg.update('pushplus_topic', 'test-topic')
     cfg.update('notify_on_start', False)
     cfg.update('auto_exit_after_run', False)
+    cfg.update('mihoyo_enabled', True)
+    cfg.update('azur_promilia_enabled', True)
+    cfg.update('azur_promilia_launcher_path', str(Path(__file__).resolve()))
 
     reloaded = StandaloneConfig(path)
     check(reloaded.action == 'update_game', 'action 可持久化')
@@ -79,75 +89,127 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(reloaded.pushplus_topic == 'test-topic', 'PushPlus 群组编码可持久化')
     check(reloaded.notify_on_start is False, '通知时机开关可持久化')
     check(reloaded.auto_exit_after_run is False, '自动退出开关可持久化')
+    check(
+        reloaded.mihoyo_enabled and reloaded.azur_promilia_enabled,
+        '两个启动器的启用开关可以同时保存',
+    )
+    check(
+        reloaded.enabled_launchers == [PROFILE_MIHOYO, PROFILE_AZUR_PROMILIA],
+        '两个启动器在同一份配置中同时启用',
+    )
     check(reloaded.button('start_game') == '开始游戏', '重载后按钮默认值仍可用')
 
 
 def test_azur_promilia_profile(tmp_dir: Path) -> None:
-    section('2b. 蓝色星原：启动器探测、文案与配置')
+    section('2b. 蓝色星原：探测、文案与两个启动器同时配置')
     install_root = tmp_dir / 'AzurPromilia'
     for version in ('1.1.1.1', '1.2.0.0'):
         exe = install_root / version / 'launcher.exe'
         exe.parent.mkdir(parents=True, exist_ok=True)
         exe.write_bytes(b'fake-launcher')
-    cfg = StandaloneConfig(tmp_dir / 'azur.yml')
-    check(cfg.launcher_type == PROFILE_MIHOYO, '旧配置默认仍是米哈游启动器')
-
     with patch(
         'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
         return_value=[install_root],
     ):
-        cfg.launcher_type = PROFILE_AZUR_PROMILIA
         detected = detect_azur_launcher_path()
+        check(
+            detected == str(install_root / '1.2.0.0' / 'launcher.exe'),
+            f'自动探测选择最新版本目录，实得 {detected}',
+        )
+        cfg = StandaloneConfig(tmp_dir / 'combined.yml')
+        check(
+            cfg.enabled_launchers == [PROFILE_MIHOYO, PROFILE_AZUR_PROMILIA],
+            f'新配置同时启用米哈游和蓝色星原，实得 {cfg.enabled_launchers}',
+        )
+        check(
+            cfg.launcher_title == '米哈游启动器'
+            and cfg.launcher_process == 'HYP'
+            and cfg.button('start_game') == '开始游戏'
+            and cfg.button('confirm_download') == '确认下载',
+            '米哈游启动器的窗口/进程/按钮保持原值',
+        )
+        check(
+            cfg.azur_promilia_launcher_path == detected,
+            f'蓝色星原自动填入最新启动器路径，实得 {cfg.azur_promilia_launcher_path}',
+        )
+        check(
+            cfg.azur_promilia_launcher_title == '蓝色星原：旅谣'
+            and cfg.azur_promilia_launcher_process == 'launcher',
+            '蓝色星原窗口标题和进程名独立配置',
+        )
+        azur = ProfileConfig(cfg, PROFILE_AZUR_PROMILIA)
+        mihoyo = ProfileConfig(cfg, PROFILE_MIHOYO)
+        check(
+            azur.button('update_game') == '更新'
+            and azur.button('start_game') == '启动游戏'
+            and azur.button('pre_download') == '预下载'
+            and azur.button('confirm_download') == '开始下载'
+            and azur.button('launcher_later') == '稍后更新',
+            '蓝色星原按钮文案映射正确',
+        )
+        check(
+            azur.needs_game_arg is False
+            and azur.match_launcher_exe_path is True
+            and azur.background_screenshot is False,
+            '蓝色星原不传 --game、按绝对路径匹配进程、强制前台截图',
+        )
+        check(
+            '恢复更新' in azur.update_texts
+            and '下载出错' in azur.retry_texts
+            and '启动游戏' in azur.ready_texts,
+            '蓝色星原的更新/重试/就绪文案独立于米哈游',
+        )
+        check(
+            mihoyo.launcher_path != azur.launcher_path
+            and mihoyo.button('update_game') == '更新游戏'
+            and mihoyo.button('start_game') == '开始游戏',
+            '同一配置中的米哈游视图仍使用自己的路径和文案',
+        )
+        check(
+            cfg.test_target_label == '米哈游启动器 + 蓝色星原',
+            f'同时启用时测试推送标签综合显示，实得 {cfg.test_target_label}',
+        )
 
-    check(
-        detected == str(install_root / '1.2.0.0' / 'launcher.exe'),
-        f'自动探测选择最新版本目录，实得 {detected}',
+    # 旧版单选蓝色星原的配置迁移为两组同时启用，原蓝色星原路径不丢。
+    legacy_path = tmp_dir / 'legacy-azur.yml'
+    legacy_azur_path = str(install_root / '1.1.1.1' / 'launcher.exe')
+    fake_hyp = tmp_dir / 'miHoYo Launcher' / 'launcher.exe'
+    fake_hyp.parent.mkdir(parents=True, exist_ok=True)
+    fake_hyp.write_bytes(b'fake-hyp')
+    legacy_path.write_text(
+        yaml.safe_dump(
+            {
+                'launcher_type': 'azur_promilia',
+                'launcher_path': legacy_azur_path,
+                'launcher_title': '蓝色星原：旅谣',
+                'launcher_process': 'launcher',
+            },
+            allow_unicode=True,
+        ),
+        encoding='utf-8',
     )
-    check(cfg.launcher_type == PROFILE_AZUR_PROMILIA, '可切换为蓝色星原配置')
-    check(cfg.launcher_title == '蓝色星原：旅谣', '蓝色星原窗口标题正确')
-    check(cfg.launcher_process == 'launcher', '蓝色星原进程名为 launcher')
-    check(
-        cfg.launcher_path == detected,
-        f'切换配置时自动填入蓝色星原启动器路径，实得 {cfg.launcher_path}',
-    )
-    check(cfg.needs_game_arg is False, '蓝色星原启动器不需要 --game 参数')
-    check(cfg.match_launcher_exe_path is True, '只能结束该安装路径下的 launcher.exe')
-    check(cfg.primary_target == PROFILE_AZUR_PROMILIA, '通知目标使用蓝色星原标签')
-    check(
-        cfg.button('update_game') == '更新'
-        and cfg.button('start_game') == '启动游戏'
-        and cfg.button('pre_download') == '预下载'
-        and cfg.button('confirm_download') == '开始下载'
-        and cfg.button('launcher_later') == '稍后更新',
-        '蓝色星原按钮文案映射正确',
-    )
-    check(
-        '恢复更新' in cfg.update_texts and '已暂停' in cfg.update_texts,
-        '更新入口包含恢复/暂停后的继续按钮',
-    )
-    check(
-        '下载出错' in cfg.retry_texts and '恢复更新' in cfg.retry_texts,
-        '等待更新时可识别蓝色星原的出错/恢复按钮',
-    )
-    check('启动游戏' in cfg.ready_texts and '更新' in cfg.ready_texts, '就绪文案包含蓝色星原按钮')
-
-    reloaded = StandaloneConfig(tmp_dir / 'azur.yml')
-    check(reloaded.launcher_type == PROFILE_AZUR_PROMILIA, 'launcher_type 可持久化')
-    check(reloaded.button('start_game') == '启动游戏', '重载后仍是蓝色星原按钮文案')
-
     with patch(
+        'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
+        return_value=[install_root],
+    ), patch(
         'miyo_launcher_updater.standalone.profiles.detect_launcher_path',
-        return_value=None,
+        return_value=str(fake_hyp),
     ):
-        cfg.launcher_type = PROFILE_MIHOYO
+        migrated = StandaloneConfig(legacy_path)
+    raw_migrated_path = migrated.get('azur_promilia_launcher_path')
     check(
-        cfg.launcher_type == PROFILE_MIHOYO
-        and cfg.launcher_title == '米哈游启动器'
-        and cfg.launcher_process == 'HYP'
-        and cfg.button('update_game') == '更新游戏'
-        and cfg.button('start_game') == '开始游戏'
-        and cfg.button('confirm_download') == '确认下载',
-        '切回米哈游后恢复其窗口/进程/按钮文案',
+        migrated.mihoyo_enabled is True
+        and migrated.azur_promilia_enabled is True
+        and raw_migrated_path == legacy_azur_path,
+        '旧版蓝色星原单选配置迁移为两组同时启用并保留蓝色星原路径',
+    )
+    check(
+        migrated.launcher_title == '米哈游启动器'
+        and migrated.launcher_process == 'HYP'
+        and migrated.get('launcher_path') == str(fake_hyp)
+        and migrated.azur_promilia_launcher_title == '蓝色星原：旅谣'
+        and migrated.azur_promilia_launcher_process == 'launcher',
+        '迁移后米哈游恢复默认字段，蓝色星原保留单选时的窗口/进程设置',
     )
 
 
@@ -199,6 +261,7 @@ def test_runner_no_update(tmp_dir: Path) -> None:
     cfg = StandaloneConfig(path)
     cfg.update('action', 'update_all', save=False)
     cfg.update('enabled_games', ['bh3_cn'], save=False)
+    cfg.update('azur_promilia_enabled', False, save=False)
     cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
     cfg.update('pushplus_enabled', False, save=False)
     cfg.update('wechat_enabled', False, save=False)
@@ -219,37 +282,61 @@ def test_runner_no_update(tmp_dir: Path) -> None:
     check(session.closed is True, '没有预下载时结束时关闭启动器')
     check(any('执行汇总' in line for line in logs), '输出执行汇总日志')
 
-    # 蓝色星原：单启动器、不带 --game，自定义文案与日志目标
-    azur_cfg = StandaloneConfig(tmp_dir / 'runner-azur.yml')
-    azur_cfg.update('launcher_type', 'azur_promilia', save=False)
-    azur_cfg.update('action', 'update_all', save=False)
-    azur_cfg.update('enabled_games', [], save=False)
-    azur_cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
-    azur_cfg.update('pushplus_enabled', False, save=False)
-    azur_cfg.update('wechat_enabled', False, save=False)
+    # 两个启动器同一次运行：先米哈游，再蓝色星原；两份日志共用一次汇总。
+    both_cfg = StandaloneConfig(tmp_dir / 'runner-both.yml')
+    fake_azur = tmp_dir / 'AzurPromilia' / '1.1.1.1' / 'launcher.exe'
+    fake_azur.parent.mkdir(parents=True, exist_ok=True)
+    fake_azur.write_bytes(b'fake-azur')
+    both_cfg.update('mihoyo_enabled', True, save=False)
+    both_cfg.update('azur_promilia_enabled', True, save=False)
+    both_cfg.update('action', 'update_all', save=False)
+    both_cfg.update('enabled_games', ['bh3_cn'], save=False)
+    both_cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
+    both_cfg.update('azur_promilia_launcher_path', str(fake_azur), save=False)
+    both_cfg.update('pushplus_enabled', False, save=False)
+    both_cfg.update('wechat_enabled', False, save=False)
     FakeSession.instances.clear()
-    azur_logs: list[str] = []
+    both_logs: list[str] = []
     with (
         patch('miyo_launcher_updater.standalone.runner.LauncherSession', FakeSession),
         patch('miyo_launcher_updater.standalone.runner.LauncherSelfUpdateFlow', FakeLauncherFlow),
         patch('miyo_launcher_updater.standalone.runner.PreDownloadFlow', FakePreDownloadFlow),
         patch('miyo_launcher_updater.standalone.runner.GameUpdateFlow', FakeUpdateFlow),
     ):
-        azur_result = run_update(azur_cfg, ocr_func=lambda _image: [], log=azur_logs.append)
-    azur_session = FakeSession.instances[-1]
-    check(azur_result.success is True, '蓝色星原无更新时运行成功')
+        both_result = run_update(both_cfg, ocr_func=lambda _image: [], log=both_logs.append)
+    check(both_result.success is True, '两个启动器同时无更新时运行成功')
+    check(len(FakeSession.instances) == 2, '同一次运行创建米哈游、蓝色星原两个启动器会话')
+    if len(FakeSession.instances) == 2:
+        mihoyo_session, azur_session = FakeSession.instances
+        check(
+            mihoyo_session.opened == [None, 'bh3_cn'],
+            f'米哈游会话仍传 --game=bh3_cn，实得 {mihoyo_session.opened}',
+        )
+        check(
+            azur_session.opened == [None, None],
+            f'蓝色星原会话不传 --game，实得 {azur_session.opened}',
+        )
+        check(mihoyo_session.cfg.profile.key == PROFILE_MIHOYO, '米哈游会话使用米哈游配置视图')
+        check(azur_session.cfg.profile.key == PROFILE_AZUR_PROMILIA, '蓝色星原会话使用蓝色星原配置视图')
     check(
-        azur_session.opened == [None, None],
-        f'蓝色星原启动与游戏流程都不传 --game，实得 {azur_session.opened}',
+        [item['title'] for item in both_result.results]
+        == [
+            '更新启动器',
+            '崩坏3 预下载',
+            '崩坏3 更新游戏',
+            '蓝色星原启动器',
+            '蓝色星原 预下载',
+            '蓝色星原 更新游戏',
+        ],
+        f'一次运行同时记录两套结果，实得 {[i["title"] for i in both_result.results]}',
     )
     check(
-        [item['title'] for item in azur_result.results]
-        == ['更新启动器', '蓝色星原 预下载', '蓝色星原 更新游戏'],
-        f'蓝色星原结果标题正确，实得 {[i["title"] for i in azur_result.results]}',
+        sum('执行汇总' in line for line in both_logs) == 1,
+        '两个启动器只产生一份执行汇总日志',
     )
     check(
-        any('步骤 1：更新蓝色星原启动器自身' in line for line in azur_logs),
-        '蓝色星原日志名称正确',
+        any('步骤 1：更新蓝色星原启动器自身' in line for line in both_logs),
+        '同一日志中包含蓝色星原启动器更新步骤',
     )
 
 
@@ -312,7 +399,10 @@ def test_runner_success_queues_and_flushes(tmp_dir: Path) -> None:
     cfg = StandaloneConfig(path)
     cfg.update('action', 'update_game', save=False)
     cfg.update('enabled_games', ['bh3_cn'], save=False)
+    cfg.update('mihoyo_enabled', True, save=False)
+    cfg.update('azur_promilia_enabled', True, save=False)
     cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
+    cfg.update('azur_promilia_launcher_path', str(Path(__file__).resolve()), save=False)
     logs: list[str] = []
 
     with (
@@ -334,8 +424,14 @@ def test_runner_success_queues_and_flushes(tmp_dir: Path) -> None:
         == [
             ('bh3_cn', '检测到崩坏3可更新，已开始下载', '', 'start'),
             ('bh3_cn', '崩坏3 更新游戏 完成', '', 'finish'),
+            (PROFILE_AZUR_PROMILIA, '检测到蓝色星原可更新，已开始下载', '', 'start'),
+            (PROFILE_AZUR_PROMILIA, '蓝色星原 更新游戏 完成', '', 'finish'),
         ],
-        f'开始与完成事件合并入同一轮汇总，实得 {events}',
+        f'两个启动器的开始与完成事件合并入同一轮汇总，实得 {events}',
+    )
+    check(
+        len(RecordingNotifier.instances) == 1,
+        '米哈游和蓝色星原共用一个通知器实例',
     )
     check(not any('截图' in str(event) for event in events), '独立版本轮汇总不携带截图')
 

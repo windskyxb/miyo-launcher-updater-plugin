@@ -15,9 +15,8 @@ from .config import (
     default_config_path,
 )
 from .runner import _console_log, run_update
-from .profiles import PROFILES, detect_launcher_path_for_profile, get_profile
 
-STANDALONE_VERSION = '1.8.0'
+STANDALONE_VERSION = '1.9.0'
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -36,11 +35,6 @@ def _build_parser() -> argparse.ArgumentParser:
         '--action',
         choices=ACTION_OPTIONS,
         help='临时覆盖运行模式（不写入配置文件）',
-    )
-    parser.add_argument(
-        '--launcher-type',
-        choices=list(PROFILES),
-        help='临时选择启动器：mihoyo=米哈游启动器，azur_promilia=蓝色星原',
     )
     parser.add_argument(
         '--game',
@@ -66,8 +60,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.init_config:
         try:
             cfg = StandaloneConfig(config_path)
-            if args.launcher_type:
-                cfg.launcher_type = args.launcher_type
         except Exception as exc:
             print(f'创建配置失败：{exc}', file=sys.stderr)
             return 1
@@ -78,7 +70,6 @@ def main(argv: list[str] | None = None) -> int:
         args.run
         or args.test_push
         or args.action
-        or args.launcher_type
         or args.game
     )
     if args.gui or not wants_cli:
@@ -102,14 +93,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.action:
         cfg.update('action', args.action, save=False)
-    if args.launcher_type:
-        new_profile = get_profile(args.launcher_type)
-        if cfg.launcher_type != new_profile.key:
-            cfg.update('launcher_type', new_profile.key, save=False)
-            cfg.update('launcher_title', new_profile.default_title, save=False)
-            cfg.update('launcher_process', new_profile.default_process, save=False)
-            detected = detect_launcher_path_for_profile(new_profile.key)
-            cfg.update('launcher_path', detected or '', save=False)
     if args.game:
         cfg.update('enabled_games', list(dict.fromkeys(args.game)), save=False)
 

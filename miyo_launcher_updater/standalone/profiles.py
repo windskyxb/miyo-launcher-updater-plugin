@@ -203,3 +203,87 @@ def detect_launcher_path_for_profile(profile_key: str) -> str | None:
         return detector()
     except Exception:
         return None
+
+
+class ProfileConfig:
+    """把某个启动器的专属字段包装成核心流程认识的 cfg。
+
+    一次独立运行可以对同一个底层配置分别创建米哈游/蓝色星原两个视图，
+    共用超时、推送等设置，但各自拥有独立的路径、窗口、进程与按钮文案。
+    """
+
+    def __init__(self, base, profile_key: str) -> None:
+        object.__setattr__(self, '_base', base)
+        object.__setattr__(self, '_profile_key', get_profile(profile_key).key)
+
+    def __getattr__(self, name: str):
+        return getattr(self._base, name)
+
+    @property
+    def base(self):
+        return self._base
+
+    @property
+    def profile(self) -> LauncherProfile:
+        return get_profile(self._profile_key)
+
+    @property
+    def launcher_type(self) -> str:
+        return self._profile_key
+
+    @property
+    def launcher_path(self) -> str:
+        if self._profile_key == PROFILE_AZUR_PROMILIA:
+            return self._base.azur_promilia_launcher_path
+        return self._base.launcher_path
+
+    @property
+    def launcher_title(self) -> str:
+        if self._profile_key == PROFILE_AZUR_PROMILIA:
+            return self._base.azur_promilia_launcher_title
+        return self._base.launcher_title
+
+    @property
+    def launcher_process(self) -> str:
+        if self._profile_key == PROFILE_AZUR_PROMILIA:
+            return self._base.azur_promilia_launcher_process
+        return self._base.launcher_process
+
+    @property
+    def needs_game_arg(self) -> bool:
+        return self.profile.needs_game_arg
+
+    @property
+    def match_launcher_exe_path(self) -> bool:
+        return self.profile.match_exe_path
+
+    @property
+    def ready_texts(self) -> tuple[str, ...]:
+        return self.profile.ready_texts
+
+    @property
+    def update_texts(self) -> tuple[str, ...]:
+        return self.profile.update_texts
+
+    @property
+    def retry_texts(self) -> tuple[str, ...]:
+        return self.profile.retry_texts
+
+    @property
+    def launcher_display_name(self) -> str:
+        return AZUR_GAME_NAME if self._profile_key == PROFILE_AZUR_PROMILIA else '米哈游启动器'
+
+    @property
+    def background_screenshot(self) -> bool:
+        # 蓝色星原 Electron 的 PrintWindow 不可用，固定走前台截图。
+        if self._profile_key == PROFILE_AZUR_PROMILIA:
+            return False
+        return self._base.background_screenshot
+
+    def button(self, key: str) -> str:
+        if self._profile_key == PROFILE_AZUR_PROMILIA:
+            custom = self._base.get(f'azur_promilia_button_{key}', None)
+            if isinstance(custom, str) and custom.strip():
+                return custom.strip()
+            return self.profile.default_buttons.get(key, '')
+        return self._base.button(key)

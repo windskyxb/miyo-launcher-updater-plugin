@@ -5,7 +5,7 @@
 本仓库是 [Herrscher-x/miyo-launcher-updater-plugin](https://github.com/Herrscher-x/miyo-launcher-updater-plugin)
 的第三方 Fork，在上游基础上补充了 **崩坏3国服（`bh3_cn`）** 的自动更新适配，
 新增了 **PushPlus** 推送通道，并提供**不依赖一条龙的独立可执行程序**；
-独立版同时支持 **蓝色星原：旅谣** 启动器。
+独立版会在**同一轮运行里同时检查米哈游启动器和蓝色星原：旅谣**。
 
 这是 [绝区零一条龙（ZZZOD）](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) 的第三方插件。
 它通过 **OCR 识别 + 模拟点击** 操作米哈游启动器界面，把「更新启动器 / 预下载 / 更新游戏」这些
@@ -46,15 +46,25 @@ launcher.exe --game=bh3_cn
 
 ---
 
-## 蓝色星原：旅谣适配（独立版）
+## 米哈游 + 蓝色星原同时检查（独立版）
 
-独立版新增 `azur_promilia` 启动器类型，可自动更新 **蓝色星原：旅谣** 的启动器和游戏本体。
-一条龙插件本身仍只负责米哈游启动器；蓝色星原请使用独立版。
+独立版不是在两种启动器之间二选一，而是在同一次运行中依次处理两个启动器组：
+
+1. **米哈游组**：米哈游启动器自身 + 勾选的绝区零／原神／星穹铁道／崩坏3。
+2. **蓝色星原组**：蓝色星原启动器自身 + 蓝色星原：旅谣。
+
+两组共用运行模式、超时和推送配置，但分别保存启动器路径、窗口标题、进程名及按钮文案。
+两组的开始、完成、失败状态都暂存在**同一个通知器**里，整轮结束只发送**一条合并的纯文字汇总**。
+例如「全部更新」会检查米哈游启动器和蓝色星原的启动器更新、预下载和游戏更新；
+「只更新游戏」会对米哈游所选游戏和蓝色星原做游戏更新检测，不更新启动器自身。
+
+一条龙插件本身仍只负责米哈游启动器；组合更新使用独立版。
 
 | 项目 | 值 |
 |------|----|
-| 启动器类型 | `azur_promilia` |
+| 启用开关 | `azur_promilia_enabled: true`（与 `mihoyo_enabled` 可同时为 `true`） |
 | 启动器示例路径 | `D:\Program Files\AzurPromilia\1.1.1.1\launcher.exe` |
+| 配置键 | `azur_promilia_launcher_path` |
 | 窗口标题 | `蓝色星原：旅谣` |
 | 启动器进程 | `launcher.exe`（仅按该启动器 exe 的绝对路径匹配，不会误关其它 launcher） |
 | 启动参数 | 无，直接启动 `launcher.exe` |
@@ -68,7 +78,7 @@ launcher.exe --game=bh3_cn
 
 1. 自动探测：从卸载注册表定位 `AzurPromilia` 安装根目录，并选择版本号最高的
    `<版本号>\launcher.exe`；启动器升级后目录版本变化也能重新选中。
-2. 手动填写：在独立版界面点「自动探测启动器」，或直接填写
+2. 手动填写：在独立版界面点「自动探测蓝色星原启动器」，或直接填写
    `D:\Program Files\AzurPromilia\当前版本\launcher.exe`。
 
 > **需要管理员权限**：蓝色星原的 `launcher.exe` 带 `requireAdministrator` 清单，普通权限启动会报
@@ -76,31 +86,37 @@ launcher.exe --game=bh3_cn
 > 启动时会弹出 UAC 提示，请选择「是」。如果右键以管理员身份直接运行，同样可以。
 >
 > 蓝色星原使用 Electron，后台 `PrintWindow` 无法抓取内容，独立版会自动回退为前台截图；
-> 自动化运行期间请保持启动器窗口可见、不要被其它窗口遮挡。配置示例中已设
-> `background_screenshot: false`，不需要再尝试后台截图。
+> 自动化运行期间请保持启动器窗口可见、不要被其它窗口遮挡。蓝色星原会自动使用前台截图，
+> `background_screenshot` 只影响米哈游启动器。
 
 ### 图形界面使用
 
-1. 打开独立版，在「启动器类型」选择 **蓝色星原：旅谣**；窗口标题、进程名和启动器路径会自动切换。
-2. 「参与的游戏」变为禁用（蓝色星原是单游戏，不需要勾选）。
-3. 选择运行模式：`update_all` 全部更新，`update_game` 只更新游戏，`pre_download` 只预下载，`update_launcher` 只更新启动器。
-4. 保存设置后点「开始更新」。建议首次把 `ready_delay` 设为 `5` 左右，让 Electron 界面加载完成。
+1. 界面会同时显示「米哈游启动器」和「蓝色星原启动器」两组设置；默认在检测到对应安装时同时勾选。
+2. 米哈游组：确认启动器路径，并勾选「参与的游戏」。
+3. 蓝色星原组：确认「同时检查蓝色星原：旅谣更新」已勾选，启动器路径一般会自动探测为
+   `D:\Program Files\AzurPromilia\1.1.1.1\launcher.exe`。
+4. 选择运行模式（`update_all` 全部更新、`update_game` 只更新游戏、`pre_download` 只预下载、
+   `update_launcher` 只更新启动器）并保存，点「开始更新」。
+5. 一次点击会依次处理已勾选的两个启动器组。日志会分别显示启动器组标题，最后只有一份执行汇总和一条推送。
+
+`ready_delay` 默认 `1` 秒，若蓝色星原的 Electron 界面较慢，可调到 `5` 秒。
 
 ### 命令行使用
 
 ```powershell
-# 临时按蓝色星原启动器运行，不写入配置文件
-.\miyo-updater.exe --run --launcher-type azur_promilia --action update_game
+# 按配置同时检查两组启动器
+.\miyo-updater.exe --run --action update_all
 
-# 或使用专用配置模板
-.\miyo-updater.exe --config .\miyo_updater_config.azur-promilia.example.yml --run --action update_all
-
-# 只发送一条测试消息
-.\miyo-updater.exe --config .\miyo_updater_config.azur-promilia.example.yml --test-push
+# 只发一条测试消息；两个启动器都启用时标题会标为「米哈游启动器 + 蓝色星原」
+.\miyo-updater.exe --test-push
 ```
 
-仓库中的示例配置为 [`examples/azur_promilia.yml`](examples/azur_promilia.yml)，
-构建独立版时会复制为 `dist/miyo_updater_config.azur-promilia.example.yml`。
+统一的 [`config.example.yml`](config.example.yml) 中有 `mihoyo_enabled` 和
+`azur_promilia_enabled` 两个开关，可以同时设为 `true`。从 `v1.8.0` 的旧配置升级时：
+
+- 旧配置只启用了米哈游：米哈游保持启用；若检测到蓝色星原安装，则自动同时启用蓝色星原。
+- 旧配置只启用了蓝色星原：保留蓝色星原路径；若检测到米哈游启动器，则恢复米哈游的默认路径／窗口／进程并同时启用两组。
+- 之后随时可以在界面勾选／取消两组，不必切换配置文件。
 
 ---
 
@@ -130,7 +146,7 @@ launcher.exe --game=bh3_cn
 | **PushPlus／企业微信** | 每次汇总只选一个渠道：优先 PushPlus，没有可用 PushPlus 配置时使用企业微信；两者都配置也不会重复发送 |
 | 图形化设置页 | 运行模式、参与游戏、启动器路径、各类超时、推送配置，齿轮按钮里直接改 |
 | **独立可执行程序** | 同一套核心另有 `miyo-updater.exe`：不依赖一条龙、不需要先打开绝区零，带 Tk 设置界面和 RapidOCR |
-| **蓝色星原：旅谣** | 独立版新增 `azur_promilia` 启动器类型，支持启动器更新、游戏更新、预下载和独立推送 |
+| **蓝色星原：旅谣** | 独立版可在同一次运行中同时检查米哈游与蓝色星原；蓝色星原支持启动器更新、游戏更新、预下载，共用一条汇总推送 |
 
 **无更新不打扰**：只有确实检测到可更新 / 可预下载的内容才会推送。
 这一轮什么都没得更新时，只写日志，一条推送都不发。
@@ -301,14 +317,13 @@ python tools/build_standalone.py
 
 - `dist/miyo-updater.exe`：单文件可执行程序，内置 Python 运行时、Tk 界面、onnxruntime 和 RapidOCR 中文模型。
 - `dist/miyo_updater_config.example.yml`：配置模板。
-- `dist/miyo_updater_config.azur-promilia.example.yml`：蓝色星原：旅谣专用配置模板。
 
 ### 图形界面
 
 直接双击 `miyo-updater.exe`，或不带参数运行。首次启动会在 exe 同级创建
 `miyo_updater_config.yml`，随后打开设置界面：
 
-- 选择启动器类型（米哈游启动器／蓝色星原：旅谣）、运行模式和参与的游戏，确认启动器路径（可点「自动探测启动器」）。
+- 同时勾选 **米哈游启动器** 和／或 **蓝色星原启动器**；两组各有自己的路径，可分别点自动探测。一次运行处理所有已勾选的启动器。
 - 填写 PushPlus Token／可选群组编码，或企业微信 Key／Webhook；两条渠道仍只选一个，PushPlus 优先。
 - **保存设置**、**测试推送（1 条）**、**开始更新**、**停止**。
 - 左侧设置区带独立竖向滚动条并支持鼠标滚轮；可视宽度会适配控件，输入框不会被滚动条遮挡，能滚动到全部配置项。
@@ -324,13 +339,12 @@ miyo-updater.exe --init-config        # 创建默认配置并打印位置
 miyo-updater.exe --test-push          # 只发送一条测试消息
 miyo-updater.exe --run --action update_game --game bh3_cn
 miyo-updater.exe --run --action update_all
-miyo-updater.exe --run --launcher-type azur_promilia --action update_game
 miyo-updater.exe --gui                # 强制打开图形界面
 ```
 
-`--action`、`--game` 和 `--launcher-type` 是本次运行的临时覆盖，不会写回配置文件；`--game` 可重复传入多个。
-`--launcher-type` 可选 `mihoyo`（默认）或 `azur_promilia`；选择蓝色星原时会自动探测其启动器。
-`--config PATH` 可指定其它配置文件。没有 `--run`、`--test-push`、`--action`、`--launcher-type` 或 `--game` 时默认打开图形界面。
+`--action` 和 `--game` 是本次运行的临时覆盖，不会写回配置文件；`--game` 只限定米哈游组，可重复传入多个。
+是否处理两组启动器由配置中的 `mihoyo_enabled`、`azur_promilia_enabled` 决定，默认同时处理。
+`--config PATH` 可指定其它配置文件。没有 `--run`、`--test-push`、`--action` 或 `--game` 时默认打开图形界面。
 独立版与插件共用核心流程和配置键名；独立版默认使用同目录的 `miyo_updater_config.yml`，
 不会读取或修改一条龙的配置。
 
@@ -525,8 +539,8 @@ python -m pip install pillow psutil pywin32 requests numpy
 发版：改 `plugin.json` 的 `version`，`versionCode` 加 1，提交后打 tag 推送：
 
 ```shell
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.9.0
+git push origin v1.9.0
 ```
 
 ---

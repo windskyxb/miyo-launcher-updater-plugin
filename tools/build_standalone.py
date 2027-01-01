@@ -8,7 +8,7 @@ rapidocr_onnxruntime pyinstaller``。
     python tools/build_standalone.py
 
 产物为 ``dist/miyo-updater.exe``（嵌入管理员权限清单，兼容需要提权的蓝色星原
-启动器），并将米哈游/蓝色星原配置模板复制到 ``dist``。
+启动器）和统一的 ``dist/miyo_updater_config.example.yml``。
 """
 
 from __future__ import annotations
@@ -67,11 +67,8 @@ def main() -> int:
         return 1
     example = dist_dir / 'miyo_updater_config.example.yml'
     shutil.copyfile(ROOT / 'config.example.yml', example)
-    azur_example = dist_dir / 'miyo_updater_config.azur-promilia.example.yml'
-    shutil.copyfile(ROOT / 'examples' / 'azur_promilia.yml', azur_example)
     print(f'PASS exe {exe} ({exe.stat().st_size} bytes)')
     print(f'PASS example {example}')
-    print(f'PASS azur example {azur_example}')
     return 0
 
 

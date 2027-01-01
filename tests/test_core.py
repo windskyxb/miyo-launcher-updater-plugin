@@ -932,7 +932,12 @@ def test_launcher_start_argument() -> None:
     logs: list[str] = []
     launcher = LauncherController(path=path, logger=logs.append)
 
-    with patch('miyo_launcher_updater.core.launcher_ctrl.subprocess.Popen') as popen:
+    import os
+
+    with (
+        patch.dict(os.environ, {'ELECTRON_RUN_AS_NODE': '1'}),
+        patch('miyo_launcher_updater.core.launcher_ctrl.subprocess.Popen') as popen,
+    ):
         started = launcher.start('bh3_cn')
 
     command = popen.call_args.args[0] if popen.call_args else []
@@ -944,6 +949,11 @@ def test_launcher_start_argument() -> None:
     check(
         any('--game=bh3_cn' in line for line in logs),
         '启动日志记录了 --game=bh3_cn',
+    )
+    launch_env = popen.call_args.kwargs.get('env', {}) if popen.call_args else {}
+    check(
+        'ELECTRON_RUN_AS_NODE' not in launch_env,
+        '启动 Electron 启动器前移除 ELECTRON_RUN_AS_NODE，避免被当作 Node 立即退出',
     )
 
     # Popen 失败时会回退到 os.startfile；回退路径也不能丢掉 --game 参数。

@@ -222,7 +222,9 @@ class TargetNotifier:
             return None
 
         channel, target, bot = selected
-        label = TARGET_LABELS.get(target, target)
+        label = getattr(
+            self.cfg, 'test_target_label', TARGET_LABELS.get(target, target)
+        )
         if channel == CHANNEL_PUSHPLUS:
             channel_label = CHANNEL_LABELS[channel]
             label = f'{label} · {channel_label}'

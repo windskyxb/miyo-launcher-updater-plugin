@@ -14,10 +14,10 @@ import yaml
 
 from ..core import consts
 from .profiles import (
+    AZUR_GAME_NAME,
     AZUR_TARGET,
     PROFILE_MIHOYO,
     PROFILE_AZUR_PROMILIA,
-    PROFILES,
     _version_key,
     detect_launcher_path_for_profile,
     get_profile,
@@ -106,13 +106,51 @@ class StandaloneConfig:
         os.replace(temp, self.file_path)
 
     def ensure_defaults(self) -> bool:
+        # 1.8.0 是「启动器类型」单选；1.9 起改为两份配置可同时启用。
+        # 首次缺少启用开关时从旧配置迁移，并保留米哈游原有路径。
+        if 'mihoyo_enabled' not in self.data:
+            legacy_key = get_profile(
+                self.data.get('launcher_type', PROFILE_MIHOYO)
+            ).key
+            legacy_path = str(self.data.get('launcher_path', '') or '')
+            if legacy_key == PROFILE_AZUR_PROMILIA:
+                # v1.9 起目标是同轮同时检查；旧版选过蓝色星原也恢复米哈游
+                # （检测到安装时），并把旧的单选字段迁移到蓝色星原专属字段。
+                hyp_path = detect_launcher_path_for_profile(PROFILE_MIHOYO) or ''
+                self.data['mihoyo_enabled'] = bool(hyp_path)
+                self.data['azur_promilia_enabled'] = True
+                if legacy_path and 'azurpromilia' in legacy_path.lower():
+                    self.data.setdefault('azur_promilia_launcher_path', legacy_path)
+                legacy_title = self.data.get('launcher_title')
+                if legacy_title and legacy_title != '米哈游启动器':
+                    self.data.setdefault('azur_promilia_launcher_title', legacy_title)
+                legacy_process = self.data.get('launcher_process')
+                if legacy_process and legacy_process.lower() != 'hyp':
+                    self.data.setdefault(
+                        'azur_promilia_launcher_process', legacy_process
+                    )
+                self.data['launcher_path'] = hyp_path
+                self.data['launcher_title'] = '米哈游启动器'
+                self.data['launcher_process'] = 'HYP'
+            else:
+                self.data['mihoyo_enabled'] = True
+                self.data['azur_promilia_enabled'] = bool(
+                    detect_launcher_path_for_profile(PROFILE_AZUR_PROMILIA)
+                )
+
+        detected_azur = detect_launcher_path_for_profile(PROFILE_AZUR_PROMILIA) or ''
+        azur_profile = get_profile(PROFILE_AZUR_PROMILIA)
         defaults = {
             'action': ACTION_UPDATE_ALL,
-            'launcher_type': PROFILE_MIHOYO,
             'enabled_games': list(consts.GAMES),
             'launcher_path': '',
             'launcher_title': '米哈游启动器',
             'launcher_process': 'HYP',
+            'mihoyo_enabled': True,
+            'azur_promilia_enabled': False,
+            'azur_promilia_launcher_path': detected_azur,
+            'azur_promilia_launcher_title': azur_profile.default_title,
+            'azur_promilia_launcher_process': azur_profile.default_process,
             'update_game_timeout_h': 12.0,
             'launcher_update_timeout_min': 60.0,
             'poll_interval_s': 60.0,
@@ -159,58 +197,49 @@ class StandaloneConfig:
         if save:
             self.save()
 
-    # ---------------------------------------------------------------- 运行模式
+    # ---------------------------------------------------------------- 启用开关
     @property
-    def profile(self):
-        return get_profile(self.launcher_type)
+    def mihoyo_enabled(self) -> bool:
+        return _as_bool(self.get('mihoyo_enabled', True), True)
+
+    @mihoyo_enabled.setter
+    def mihoyo_enabled(self, value: bool) -> None:
+        self.update('mihoyo_enabled', bool(value))
 
     @property
-    def launcher_type(self) -> str:
-        return get_profile(self.get('launcher_type', PROFILE_MIHOYO)).key
+    def azur_promilia_enabled(self) -> bool:
+        return _as_bool(self.get('azur_promilia_enabled', False), False)
 
-    @launcher_type.setter
-    def launcher_type(self, value: str) -> None:
-        new_key = get_profile(value).key
-        old_key = self.launcher_type
-        self.update('launcher_type', new_key, save=False)
-        if new_key != old_key:
-            profile = get_profile(new_key)
-            self.data['launcher_title'] = profile.default_title
-            self.data['launcher_process'] = profile.default_process
-            detected = detect_launcher_path_for_profile(new_key)
-            self.data['launcher_path'] = detected or ''
-        self.save()
+    @azur_promilia_enabled.setter
+    def azur_promilia_enabled(self, value: bool) -> None:
+        self.update('azur_promilia_enabled', bool(value))
 
     @property
-    def needs_game_arg(self) -> bool:
-        return self.profile.needs_game_arg
-
-    @property
-    def match_launcher_exe_path(self) -> bool:
-        return self.profile.match_exe_path
-
-    @property
-    def ready_texts(self) -> tuple[str, ...]:
-        return self.profile.ready_texts
-
-    @property
-    def update_texts(self) -> tuple[str, ...]:
-        return self.profile.update_texts
-
-    @property
-    def retry_texts(self) -> tuple[str, ...]:
-        return self.profile.retry_texts
+    def enabled_launchers(self) -> list[str]:
+        """按固定顺序返回本轮要同时检查的启动器。"""
+        chosen: list[str] = []
+        if self.mihoyo_enabled:
+            chosen.append(PROFILE_MIHOYO)
+        if self.azur_promilia_enabled:
+            chosen.append(PROFILE_AZUR_PROMILIA)
+        return chosen
 
     @property
     def primary_target(self) -> str:
-        """独立版最上层的通知目标：蓝色星原 profile 使用独立标签。"""
-        if self.profile.key == PROFILE_AZUR_PROMILIA:
+        """全局配置对应的测试推送标签；两个都启用时用综合标签。"""
+        enabled = self.enabled_launchers
+        if enabled == [PROFILE_AZUR_PROMILIA]:
             return AZUR_TARGET
         return consts.TARGET_LAUNCHER
 
     @property
-    def launcher_display_name(self) -> str:
-        return '蓝色星原' if self.profile.key == PROFILE_AZUR_PROMILIA else '米哈游启动器'
+    def test_target_label(self) -> str:
+        labels = []
+        if self.mihoyo_enabled:
+            labels.append('米哈游启动器')
+        if self.azur_promilia_enabled:
+            labels.append(AZUR_GAME_NAME)
+        return ' + '.join(labels) if labels else '未启用启动器'
 
     @property
     def action(self) -> str:
@@ -237,25 +266,9 @@ class StandaloneConfig:
     @property
     def launcher_path(self) -> str:
         value = str(self.get('launcher_path', '') or '')
-        profile = self.profile
-        detected = (
-            detect_launcher_path_for_profile(profile.key)
-            if profile.key != PROFILE_MIHOYO or not value
-            else None
-        )
-        if profile.key != PROFILE_MIHOYO and detected:
-            if not value or not os.path.exists(value):
-                self.update('launcher_path', detected)
-                return detected
-            try:
-                same_root = Path(value).resolve().parent.parent == Path(detected).resolve().parent.parent
-                if same_root and _version_key(detected) > _version_key(value):
-                    self.update('launcher_path', detected)
-                    return detected
-            except OSError:
-                pass
         if value and os.path.exists(value):
             return value
+        detected = detect_launcher_path_for_profile(PROFILE_MIHOYO)
         if detected:
             self.update('launcher_path', detected)
             return detected
@@ -267,14 +280,7 @@ class StandaloneConfig:
 
     @property
     def launcher_title(self) -> str:
-        stored = str(self.get('launcher_title', '') or '')
-        current = self.profile
-        other_defaults = {
-            p.default_title for key, p in PROFILES.items() if key != current.key
-        }
-        if not stored or stored in other_defaults:
-            return current.default_title
-        return stored
+        return str(self.get('launcher_title', '米哈游启动器') or '米哈游启动器')
 
     @launcher_title.setter
     def launcher_title(self, value: str) -> None:
@@ -282,18 +288,56 @@ class StandaloneConfig:
 
     @property
     def launcher_process(self) -> str:
-        stored = str(self.get('launcher_process', '') or '')
-        current = self.profile
-        other_defaults = {
-            p.default_process for key, p in PROFILES.items() if key != current.key
-        }
-        if not stored or stored in other_defaults:
-            return current.default_process
-        return stored
+        return str(self.get('launcher_process', 'HYP') or 'HYP')
 
     @launcher_process.setter
     def launcher_process(self, value: str) -> None:
         self.update('launcher_process', str(value or 'HYP'))
+
+    # 蓝色星原的独立字段，与米哈游设置共存。
+    @property
+    def azur_promilia_launcher_path(self) -> str:
+        value = str(self.get('azur_promilia_launcher_path', '') or '')
+        detected = detect_launcher_path_for_profile(PROFILE_AZUR_PROMILIA)
+        if detected and (not value or not os.path.exists(value)):
+            self.update('azur_promilia_launcher_path', detected)
+            return detected
+        if value and os.path.exists(value):
+            if detected:
+                try:
+                    same_root = (
+                        Path(value).resolve().parent.parent
+                        == Path(detected).resolve().parent.parent
+                    )
+                    if same_root and _version_key(detected) > _version_key(value):
+                        self.update('azur_promilia_launcher_path', detected)
+                        return detected
+                except OSError:
+                    pass
+            return value
+        return detected or value
+
+    @azur_promilia_launcher_path.setter
+    def azur_promilia_launcher_path(self, value: str) -> None:
+        self.update('azur_promilia_launcher_path', str(value or ''))
+
+    @property
+    def azur_promilia_launcher_title(self) -> str:
+        default = get_profile(PROFILE_AZUR_PROMILIA).default_title
+        return str(self.get('azur_promilia_launcher_title', default) or default)
+
+    @azur_promilia_launcher_title.setter
+    def azur_promilia_launcher_title(self, value: str) -> None:
+        self.update('azur_promilia_launcher_title', str(value or '蓝色星原：旅谣'))
+
+    @property
+    def azur_promilia_launcher_process(self) -> str:
+        default = get_profile(PROFILE_AZUR_PROMILIA).default_process
+        return str(self.get('azur_promilia_launcher_process', default) or default)
+
+    @azur_promilia_launcher_process.setter
+    def azur_promilia_launcher_process(self, value: str) -> None:
+        self.update('azur_promilia_launcher_process', str(value or 'launcher'))
 
     # ---------------------------------------------------------------- 数值
     @property
@@ -447,17 +491,8 @@ class StandaloneConfig:
 
     # ---------------------------------------------------------------- 按钮
     def button(self, key: str) -> str:
-        current = self.profile.default_buttons
-        default = current.get(key, consts.DEFAULT_BUTTONS.get(key, ''))
+        default = consts.DEFAULT_BUTTONS.get(key, '')
         value = self.get(f'button_{key}', None)
-        if not isinstance(value, str) or not value.strip():
-            return default
-        value = value.strip()
-        other_defaults = {
-            p.default_buttons.get(key)
-            for profile_key, p in PROFILES.items()
-            if profile_key != self.profile.key
-        }
-        if value == default or value in other_defaults:
-            return default
-        return value
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return default

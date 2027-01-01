@@ -107,6 +107,10 @@ class LauncherController:
         flags = 0
         flags |= getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         flags |= getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        # 从 Electron 宿主（如 DSH/VS Code）启动时，环境可能带
+        # ELECTRON_RUN_AS_NODE=1；传给蓝色星原会让它按 Node 运行并立即退出。
+        launch_env = os.environ.copy()
+        launch_env.pop('ELECTRON_RUN_AS_NODE', None)
 
         try:
             subprocess.Popen(
@@ -114,6 +118,7 @@ class LauncherController:
                 cwd=folder,
                 close_fds=True,
                 creationflags=flags,
+                env=launch_env,
             )
             self._log(f'启动器已启动{suffix}')
             return True
@@ -126,6 +131,7 @@ class LauncherController:
             self._log(f'启动启动器失败：{exc}')
 
         # 兜底：交给系统 shell 打开
+        saved_electron_mode = os.environ.pop('ELECTRON_RUN_AS_NODE', None)
         try:
             # 回退时也必须带上原参数，否则会打开启动器的默认游戏页而不是目标游戏
             if game:
@@ -137,6 +143,9 @@ class LauncherController:
         except Exception as exc:
             self._log(f'启动启动器失败：{exc}')
             return False
+        finally:
+            if saved_electron_mode is not None:
+                os.environ['ELECTRON_RUN_AS_NODE'] = saved_electron_mode
 
     # ---------------------------------------------------------------- 关闭
     def stop(self) -> bool:
