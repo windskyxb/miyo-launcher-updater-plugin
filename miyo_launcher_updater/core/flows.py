@@ -44,6 +44,7 @@ class LauncherSession:
             process_name=cfg.launcher_process,
             window_name=cfg.launcher_title,
             logger=log,
+            match_executable_path=getattr(cfg, 'match_launcher_exe_path', False),
         )
         self.auto: Optional[LauncherAutomation] = None
         self.hwnd: Optional[int] = None
@@ -57,13 +58,14 @@ class LauncherSession:
             game: 游戏 ID；None 表示不带 ``--game=`` 参数（只更新启动器时）。
         """
         self.game = game
+        launcher_name = getattr(self.cfg, 'launcher_display_name', '米哈游启动器')
 
         if not self.launcher.exists:
-            self.log(f'未找到米哈游启动器路径：{self.cfg.launcher_path or "(空)"}')
+            self.log(f'未找到{launcher_name}路径：{self.cfg.launcher_path or "(空)"}')
             return False
 
         game_name = consts.GAMES.get(game, {}).get('name', '') if game else ''
-        self.log(f'启动米哈游启动器{("（" + game_name + "）") if game_name else ""}…')
+        self.log(f'启动{launcher_name}{("（" + game_name + "）") if game_name else ""}…')
 
         # 启动器是单实例程序：已在运行时带 --game= 再次调用会切到对应游戏页
         was_running = self.launcher.is_running()
@@ -101,11 +103,12 @@ class LauncherSession:
             return {}
 
         self.log('等待启动器界面就绪…')
+        ready_texts = tuple(getattr(self.cfg, 'ready_texts', consts.UI_READY_TEXTS))
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.should_stop():
                 return {}
-            hits = self.auto.poll_texts(consts.UI_READY_TEXTS)
+            hits = self.auto.poll_texts(ready_texts)
             if hits:
                 self.log(f'界面已就绪（识别到：{"、".join(hits)}）')
                 return hits
@@ -249,11 +252,21 @@ class GameUpdateFlow:
             需要调用方反复调 :meth:`poll` 等待完成。
         """
         update_text = self.cfg.button('update_game')
-        if not self.auto.click_element(update_text, 'text'):
+        update_texts = tuple(
+            dict.fromkeys(
+                [update_text, *getattr(self.cfg, 'update_texts', ())]
+            )
+        )
+        hits = self.auto.poll_texts(update_texts)
+        clicked = next((text for text in update_texts if text in hits), None)
+        if clicked is None:
             self.log(f'未找到「{update_text}」按钮，该游戏可能已是最新版本')
             return UpdateOutcome.NO_UPDATE
+        if not self.auto.click_element_with_pos(hits[clicked]):
+            self.log(f'点击「{clicked}」失败')
+            return UpdateOutcome.FAILED
 
-        self.log(f'已点击「{update_text}」，等待更新完成…')
+        self.log(f'已点击「{clicked}」，等待更新完成…')
         self._deadline = (
             time.monotonic()
             + max(0.1, self.cfg.update_game_timeout_h) * 3600
@@ -277,12 +290,18 @@ class GameUpdateFlow:
 
         retry_text = self.cfg.button('retry')
         start_text = self.cfg.button('start_game')
+        retry_texts = tuple(
+            dict.fromkeys(
+                [retry_text, *getattr(self.cfg, 'retry_texts', ())]
+            )
+        )
 
-        hits = self.auto.poll_texts((retry_text, start_text))
-        if retry_text in hits:
-            self.log(f'检测到「{retry_text}」按钮，尝试点击重试…')
-            self.auto.click_element_with_pos(hits[retry_text])
-            return None
+        hits = self.auto.poll_texts((*retry_texts, start_text))
+        for retry in retry_texts:
+            if retry in hits:
+                self.log(f'检测到「{retry}」按钮，尝试点击重试…')
+                self.auto.click_element_with_pos(hits[retry])
+                return None
 
         if start_text in hits:
             self.log('游戏更新完成')

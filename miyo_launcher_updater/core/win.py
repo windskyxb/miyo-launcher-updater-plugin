@@ -197,6 +197,7 @@ def set_foreground_window(hwnd: int) -> bool:
 def terminate_process_by_name(
     target_process_name: str,
     termination_timeout: float = 10.0,
+    executable_path: Optional[str] = None,
 ) -> bool:
     """按进程名终止**当前用户**的进程。
 
@@ -214,6 +215,11 @@ def terminate_process_by_name(
         current_user = ''
 
     success = False
+    target_exe = (
+        os.path.normcase(os.path.abspath(executable_path))
+        if executable_path
+        else None
+    )
     for proc in psutil.process_iter(attrs=['pid', 'name', 'username']):
         try:
             name = proc.info.get('name') or ''
@@ -223,6 +229,12 @@ def terminate_process_by_name(
 
         if target_process_name.lower() not in name.lower():
             continue
+        if target_exe:
+            try:
+                if os.path.normcase(os.path.abspath(proc.exe())) != target_exe:
+                    continue
+            except (psutil.Error, OSError):
+                continue
         if current_user and username and username != current_user:
             continue
 
@@ -241,17 +253,35 @@ def terminate_process_by_name(
     return success
 
 
-def is_process_running(process_name: str) -> bool:
-    """判断是否存在指定进程名的进程（子串匹配，忽略大小写）。"""
+def is_process_running(
+    process_name: str, executable_path: Optional[str] = None
+) -> bool:
+    """判断是否存在指定进程名的进程（子串匹配，忽略大小写）。
+
+    ``executable_path`` 非空时还要求进程的 exe 路径完全一致，适用于
+    ``launcher.exe`` 这种会与其它程序重名的通用进程名。
+    """
     if not process_name:
         return False
+    target_exe = (
+        os.path.normcase(os.path.abspath(executable_path))
+        if executable_path
+        else None
+    )
     for proc in psutil.process_iter(attrs=['name']):
         try:
             name = proc.info.get('name') or ''
         except Exception:
             continue
-        if process_name.lower() in name.lower():
-            return True
+        if process_name.lower() not in name.lower():
+            continue
+        if target_exe:
+            try:
+                if os.path.normcase(os.path.abspath(proc.exe())) != target_exe:
+                    continue
+            except (psutil.Error, OSError):
+                continue
+        return True
     return False
 
 

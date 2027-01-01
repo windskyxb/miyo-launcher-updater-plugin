@@ -73,11 +73,14 @@ class LauncherController:
         process_name: str = 'HYP',
         window_name: str = '米哈游启动器',
         logger=None,
+        match_executable_path: bool = False,
     ) -> None:
         self.path = os.path.normpath(path) if path else ''
         self.process_name = process_name
         self.window_name = window_name
         self.logger = logger
+        # launcher.exe 这类通用进程名需要按 exe 绝对路径过滤，避免结束其它启动器。
+        self.match_executable_path = match_executable_path
 
     # ---------------------------------------------------------------- 工具
     def _log(self, message: str) -> None:
@@ -114,6 +117,11 @@ class LauncherController:
             )
             self._log(f'启动器已启动{suffix}')
             return True
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) == 740:
+                self._log('启动器要求管理员权限，请以管理员身份运行本程序（UAC）')
+                return False
+            self._log(f'启动启动器失败：{exc}')
         except Exception as exc:
             self._log(f'启动启动器失败：{exc}')
 
@@ -134,7 +142,14 @@ class LauncherController:
     def stop(self) -> bool:
         """结束启动器进程（主进程与 HYPHelper 等辅助进程一并结束）。"""
         try:
-            win.terminate_process_by_name(self.process_name, termination_timeout=10)
+            stopped = win.terminate_process_by_name(
+                self.process_name,
+                termination_timeout=10,
+                executable_path=self.path if self.match_executable_path else None,
+            )
+            if not stopped:
+                self._log(f'未能终止启动器进程：{self.process_name}（可能权限不足）')
+                return False
             self._log(f'启动器已终止：{self.process_name}')
             return True
         except Exception as exc:
@@ -142,7 +157,10 @@ class LauncherController:
             return False
 
     def is_running(self) -> bool:
-        return win.is_process_running(self.process_name)
+        return win.is_process_running(
+            self.process_name,
+            executable_path=self.path if self.match_executable_path else None,
+        )
 
     # ---------------------------------------------------------------- 窗口
     def wait_for_window(self, timeout: float = 90.0) -> Optional[int]:

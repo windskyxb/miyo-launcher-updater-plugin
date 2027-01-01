@@ -873,6 +873,54 @@ def test_consts_sanity() -> None:
     )
 
 
+def test_azur_update_aliases() -> None:
+    section('10b. 蓝色星原更新按钮别名（更新/恢复更新/下载出错）')
+
+    from miyo_launcher_updater.core.flows import GameUpdateFlow
+
+    class AliasConfig:
+        update_game_timeout_h = 1.0
+        update_texts = ('恢复更新', '已暂停')
+        retry_texts = ('下载出错', '恢复更新', '已暂停')
+
+        def button(self, key):
+            return {
+                'update_game': '更新',
+                'start_game': '启动游戏',
+                'retry': '重试',
+            }[key]
+
+    class FakeAuto:
+        def __init__(self, hits):
+            self.hits = hits
+            self.clicked = []
+            self.polled = []
+
+        def poll_texts(self, targets):
+            self.polled.append(tuple(targets))
+            return {
+                text: ((index * 20, 0), (index * 20 + 10, 10))
+                for index, text in enumerate(targets)
+                if text in self.hits
+            }
+
+        def click_element_with_pos(self, coords):
+            self.clicked.append(coords)
+            return True
+
+    auto = FakeAuto({'恢复更新'})
+    flow = GameUpdateFlow(cfg=AliasConfig(), auto=auto, log=_quiet, should_stop=lambda: False)
+    check(flow.start() is None, '「恢复更新」会作为更新入口被点击')
+    check(auto.clicked == [((20, 0), (30, 10))], '点击的是恢复更新按钮位置')
+
+    auto.hits = {'下载出错'}
+    check(flow.poll() is None, '等待期间识别「下载出错」并重试而不是当成功')
+    check(len(auto.clicked) == 2, '下载出错按钮被点击')
+
+    auto.hits = {'启动游戏'}
+    check(flow.poll() is UpdateOutcome.COMPLETED, '出现「启动游戏」视为更新完成')
+
+
 def test_launcher_start_argument() -> None:
     section('11. 启动参数（崩坏3 → --game=bh3_cn）')
 
@@ -938,6 +986,7 @@ def main() -> int:
     test_wechat_image_compress()
     test_ocr_adapter()
     test_consts_sanity()
+    test_azur_update_aliases()
     test_launcher_start_argument()
 
     print(f'\n{"=" * 62}\n测试结果\n{"=" * 62}')

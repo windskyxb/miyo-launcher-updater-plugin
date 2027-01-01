@@ -112,6 +112,17 @@ def _capture_foreground(region: tuple[int, int, int, int]) -> Optional[Image.Ima
     left, top, width, height = region
     if width <= 0 or height <= 0:
         return None
+    # 独立版不依赖 pyautogui：Pillow 的 ImageGrab 即可在前台截图。
+    # Electron 启动器的 PrintWindow 通常返回失败，会走到这条回退路径。
+    try:
+        from PIL import ImageGrab
+
+        return ImageGrab.grab(
+            bbox=(left, top, left + width, top + height),
+            all_screens=True,
+        )
+    except Exception:
+        pass
     try:
         import pyautogui
 

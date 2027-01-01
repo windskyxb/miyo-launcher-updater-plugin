@@ -11,6 +11,12 @@ from ..core.launcher_ctrl import detect_launcher_path
 from ..core.notify import TargetNotifier
 from .cli import STANDALONE_VERSION
 from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
+from .profiles import (
+    PROFILE_MIHOYO,
+    PROFILES,
+    detect_launcher_path_for_profile,
+    get_profile,
+)
 from .runner import run_update
 
 AUTO_EXIT_DELAY_SECONDS = 5
@@ -39,7 +45,9 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     # ------------------------------------------------------------ 变量
     label_to_action = {label: value for value, label in ACTION_LABELS.items()}
+    label_to_profile = {p.label: key for key, p in PROFILES.items()}
     action_var = tk.StringVar(value=ACTION_LABELS.get(cfg.action, ACTION_LABELS['update_all']))
+    profile_var = tk.StringVar(value=get_profile(cfg.launcher_type).label)
     game_vars = {game: tk.BooleanVar(value=game in cfg.enabled_games) for game in consts.GAMES}
     launcher_var = tk.StringVar(value=cfg.launcher_path)
     launcher_title_var = tk.StringVar(value=cfg.launcher_title)
@@ -128,6 +136,14 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         row += 1
 
     section('运行')
+    profile_box = ttk.Combobox(
+        left,
+        textvariable=profile_var,
+        values=[p.label for p in PROFILES.values()],
+        state='readonly',
+        width=34,
+    )
+    add_row('启动器类型', profile_box)
     action_box = ttk.Combobox(
         left,
         textvariable=action_var,
@@ -136,15 +152,19 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         width=34,
     )
     add_row('运行模式', action_box)
-    ttk.Label(left, text='参与的游戏').grid(row=row, column=0, sticky='nw', padx=(0, 8))
+    games_label = ttk.Label(left, text='参与的游戏')
+    games_label.grid(row=row, column=0, sticky='nw', padx=(0, 8))
     games_frame = ttk.Frame(left)
     games_frame.grid(row=row, column=1, sticky='w')
+    game_checks = []
     for index, (game, meta) in enumerate(consts.GAMES.items()):
-        ttk.Checkbutton(
+        check = ttk.Checkbutton(
             games_frame,
             text=meta['full_name'],
             variable=game_vars[game],
-        ).grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
+        )
+        check.grid(row=index // 2, column=index % 2, sticky='w', padx=(0, 12))
+        game_checks.append(check)
     row += 1
     ttk.Checkbutton(
         left,
@@ -159,7 +179,10 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     def auto_detect():
         try:
-            path = detect_launcher_path(launcher_process_var.get().strip() or 'HYP')
+            profile_key = label_to_profile.get(profile_var.get(), PROFILE_MIHOYO)
+            path = detect_launcher_path_for_profile(profile_key)
+            if profile_key == PROFILE_MIHOYO and not path:
+                path = detect_launcher_path(launcher_process_var.get().strip() or 'HYP')
         except Exception as exc:
             path = None
             append_log(f'自动探测启动器失败：{exc}')
@@ -227,6 +250,27 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     _bind_left_mousewheel(left)
     left_canvas.yview_moveto(0.0)
 
+    def on_profile_changed(_event=None) -> None:
+        profile_key = label_to_profile.get(profile_var.get(), PROFILE_MIHOYO)
+        profile = get_profile(profile_key)
+        launcher_title_var.set(profile.default_title)
+        launcher_process_var.set(profile.default_process)
+        path = detect_launcher_path_for_profile(profile_key)
+        launcher_var.set(path or '')
+        state = 'normal' if profile.needs_game_arg else 'disabled'
+        for check in game_checks:
+            check.configure(state=state)
+        games_label.configure(
+            text='参与的游戏' if profile.needs_game_arg else '参与的游戏（单游戏）'
+        )
+        append_log(f'启动器类型已切换为：{profile.label}')
+
+    profile_box.bind('<<ComboboxSelected>>', on_profile_changed)
+    if cfg.needs_game_arg is False:
+        for check in game_checks:
+            check.configure(state='disabled')
+        games_label.configure(text='参与的游戏（单游戏）')
+
     # ------------------------------------------------------------ 右侧日志与按钮
     log_box = tk.Text(right, wrap='word', state='disabled', font=('Microsoft YaHei UI', 9))
     log_box.grid(row=0, column=0, sticky='nsew')
@@ -290,6 +334,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
                 messagebox.showerror(const.APP_NAME, '超时/间隔/缓冲时间必须是数字')
             return False
         values = {
+            'launcher_type': label_to_profile.get(profile_var.get(), PROFILE_MIHOYO),
             'action': label_to_action.get(action_var.get(), 'update_all'),
             'enabled_games': [g for g in consts.GAMES if game_vars[g].get()],
             'launcher_path': launcher_var.get().strip(),

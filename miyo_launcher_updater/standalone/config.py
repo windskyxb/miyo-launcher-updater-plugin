@@ -13,7 +13,15 @@ from pathlib import Path
 import yaml
 
 from ..core import consts
-from ..core.launcher_ctrl import detect_launcher_path
+from .profiles import (
+    AZUR_TARGET,
+    PROFILE_MIHOYO,
+    PROFILE_AZUR_PROMILIA,
+    PROFILES,
+    _version_key,
+    detect_launcher_path_for_profile,
+    get_profile,
+)
 
 CONFIG_FILENAME = 'miyo_updater_config.yml'
 
@@ -100,6 +108,7 @@ class StandaloneConfig:
     def ensure_defaults(self) -> bool:
         defaults = {
             'action': ACTION_UPDATE_ALL,
+            'launcher_type': PROFILE_MIHOYO,
             'enabled_games': list(consts.GAMES),
             'launcher_path': '',
             'launcher_title': '米哈游启动器',
@@ -152,6 +161,58 @@ class StandaloneConfig:
 
     # ---------------------------------------------------------------- 运行模式
     @property
+    def profile(self):
+        return get_profile(self.launcher_type)
+
+    @property
+    def launcher_type(self) -> str:
+        return get_profile(self.get('launcher_type', PROFILE_MIHOYO)).key
+
+    @launcher_type.setter
+    def launcher_type(self, value: str) -> None:
+        new_key = get_profile(value).key
+        old_key = self.launcher_type
+        self.update('launcher_type', new_key, save=False)
+        if new_key != old_key:
+            profile = get_profile(new_key)
+            self.data['launcher_title'] = profile.default_title
+            self.data['launcher_process'] = profile.default_process
+            detected = detect_launcher_path_for_profile(new_key)
+            self.data['launcher_path'] = detected or ''
+        self.save()
+
+    @property
+    def needs_game_arg(self) -> bool:
+        return self.profile.needs_game_arg
+
+    @property
+    def match_launcher_exe_path(self) -> bool:
+        return self.profile.match_exe_path
+
+    @property
+    def ready_texts(self) -> tuple[str, ...]:
+        return self.profile.ready_texts
+
+    @property
+    def update_texts(self) -> tuple[str, ...]:
+        return self.profile.update_texts
+
+    @property
+    def retry_texts(self) -> tuple[str, ...]:
+        return self.profile.retry_texts
+
+    @property
+    def primary_target(self) -> str:
+        """独立版最上层的通知目标：蓝色星原 profile 使用独立标签。"""
+        if self.profile.key == PROFILE_AZUR_PROMILIA:
+            return AZUR_TARGET
+        return consts.TARGET_LAUNCHER
+
+    @property
+    def launcher_display_name(self) -> str:
+        return '蓝色星原' if self.profile.key == PROFILE_AZUR_PROMILIA else '米哈游启动器'
+
+    @property
     def action(self) -> str:
         value = self.get('action', ACTION_UPDATE_ALL)
         return value if value in ACTION_OPTIONS else ACTION_UPDATE_ALL
@@ -176,9 +237,25 @@ class StandaloneConfig:
     @property
     def launcher_path(self) -> str:
         value = str(self.get('launcher_path', '') or '')
+        profile = self.profile
+        detected = (
+            detect_launcher_path_for_profile(profile.key)
+            if profile.key != PROFILE_MIHOYO or not value
+            else None
+        )
+        if profile.key != PROFILE_MIHOYO and detected:
+            if not value or not os.path.exists(value):
+                self.update('launcher_path', detected)
+                return detected
+            try:
+                same_root = Path(value).resolve().parent.parent == Path(detected).resolve().parent.parent
+                if same_root and _version_key(detected) > _version_key(value):
+                    self.update('launcher_path', detected)
+                    return detected
+            except OSError:
+                pass
         if value and os.path.exists(value):
             return value
-        detected = detect_launcher_path(self.launcher_process)
         if detected:
             self.update('launcher_path', detected)
             return detected
@@ -190,7 +267,14 @@ class StandaloneConfig:
 
     @property
     def launcher_title(self) -> str:
-        return str(self.get('launcher_title', '米哈游启动器') or '米哈游启动器')
+        stored = str(self.get('launcher_title', '') or '')
+        current = self.profile
+        other_defaults = {
+            p.default_title for key, p in PROFILES.items() if key != current.key
+        }
+        if not stored or stored in other_defaults:
+            return current.default_title
+        return stored
 
     @launcher_title.setter
     def launcher_title(self, value: str) -> None:
@@ -198,7 +282,14 @@ class StandaloneConfig:
 
     @property
     def launcher_process(self) -> str:
-        return str(self.get('launcher_process', 'HYP') or 'HYP')
+        stored = str(self.get('launcher_process', '') or '')
+        current = self.profile
+        other_defaults = {
+            p.default_process for key, p in PROFILES.items() if key != current.key
+        }
+        if not stored or stored in other_defaults:
+            return current.default_process
+        return stored
 
     @launcher_process.setter
     def launcher_process(self, value: str) -> None:
@@ -356,7 +447,17 @@ class StandaloneConfig:
 
     # ---------------------------------------------------------------- 按钮
     def button(self, key: str) -> str:
+        current = self.profile.default_buttons
+        default = current.get(key, consts.DEFAULT_BUTTONS.get(key, ''))
         value = self.get(f'button_{key}', None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-        return consts.DEFAULT_BUTTONS.get(key, '')
+        if not isinstance(value, str) or not value.strip():
+            return default
+        value = value.strip()
+        other_defaults = {
+            p.default_buttons.get(key)
+            for profile_key, p in PROFILES.items()
+            if profile_key != self.profile.key
+        }
+        if value == default or value in other_defaults:
+            return default
+        return value

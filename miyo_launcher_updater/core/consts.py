@@ -43,6 +43,8 @@ TARGET_LABELS: dict[str, str] = {
     TARGET_LAUNCHER: '米哈游启动器',
     **{key: meta['name'] for key, meta in GAMES.items()},
 }
+# 独立版扩展目标：不属于米哈游启动器，不进入 ALL_TARGETS 和插件分目标界面。
+TARGET_LABELS['azur_promilia'] = '蓝色星原'
 
 #: 默认按钮文字。键名固定，值可被用户设置覆盖。
 DEFAULT_BUTTONS: dict[str, str] = {

@@ -17,6 +17,9 @@
 # pre_download      只预下载游戏
 action: update_all
 
+# 独立版启动器类型：mihoyo=米哈游启动器，azur_promilia=蓝色星原：旅谣
+launcher_type: mihoyo
+
 # 参与运行的游戏，顺序即执行顺序（默认 绝区零 → 原神 → 星穹铁道 → 崩坏3）
 enabled_games:
   - nap_cn

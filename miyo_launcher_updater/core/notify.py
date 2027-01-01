@@ -143,7 +143,7 @@ class TargetNotifier:
         if getattr(self.cfg, 'pushplus_enabled', False):
             bot = self._build_global_pushplus_bot()
             if bot is not None and bot.configured:
-                return CHANNEL_PUSHPLUS, ALL_TARGETS[0], bot
+                return CHANNEL_PUSHPLUS, getattr(self.cfg, 'primary_target', ALL_TARGETS[0]), bot
             for target in ALL_TARGETS:
                 bot = self.pushplus_bot_for(target)
                 if bot is not None and bot.configured:
@@ -152,7 +152,7 @@ class TargetNotifier:
         if getattr(self.cfg, 'wechat_enabled', False):
             bot = self._build_global_bot()
             if bot is not None and bot.configured:
-                return CHANNEL_WECHAT, ALL_TARGETS[0], bot
+                return CHANNEL_WECHAT, getattr(self.cfg, 'primary_target', ALL_TARGETS[0]), bot
             for target in ALL_TARGETS:
                 bot = self.bot_for(target)
                 if bot is not None and bot.configured:
