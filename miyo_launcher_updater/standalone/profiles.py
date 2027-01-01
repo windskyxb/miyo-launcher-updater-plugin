@@ -15,6 +15,9 @@ PROFILE_MIHOYO = 'mihoyo'
 PROFILE_AZUR_PROMILIA = 'azur_promilia'
 AZUR_TARGET = 'azur_promilia'
 AZUR_GAME_NAME = '蓝色星原'
+PROFILE_SILVER_PALACE = 'silver_palace'
+SILVER_TARGET = 'silver_palace'
+SILVER_GAME_NAME = '白银之城'
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,8 @@ class LauncherProfile:
     needs_game_arg: bool = True
     match_exe_path: bool = False
     path_detector: Callable[[], str | None] | None = None
+    extra_process_names: tuple[str, ...] = ()
+    confirm_download_texts: tuple[str, ...] = ()
 
 
 MIHOYO_BUTTONS = dict(consts.DEFAULT_BUTTONS)
@@ -58,6 +63,35 @@ AZUR_READY_TEXTS: tuple[str, ...] = (
     '下载出错',
     '运行中',
     '启动中',
+)
+
+SILVER_BUTTONS: dict[str, str] = {
+    'launcher_later': '稍后',
+    'launcher_update_now': '立即更新',
+    'update_game': '更新游戏',
+    'start_game': '开始游戏',
+    'retry': '重试',
+    'pre_download': '预下载',
+    'confirm_download': '确认',
+}
+
+SILVER_READY_TEXTS: tuple[str, ...] = (
+    '开始游戏',
+    '更新游戏',
+    '预下载',
+    '获取游戏',
+    '继续下载',
+    '已暂停',
+    '下载中',
+    '下载错误',
+    '立即更新',
+    '稍后',
+    '安装中',
+    '校验中',
+    '设备校验中',
+    '启动中',
+    '游戏运行中',
+    '更新确认',
 )
 
 
@@ -160,6 +194,92 @@ def detect_azur_launcher_path() -> str | None:
     return os.path.normpath(str(max(candidates, key=_version_key)))
 
 
+def _iter_silver_palace_install_roots():
+    """从卸载注册表、常见安装位置与运行中进程定位白银之城安装根目录。"""
+    roots: list[Path] = []
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+
+    if winreg is not None:
+        hives = [winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE]
+        views = [0, winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY]
+        for hive in hives:
+            for view in views:
+                try:
+                    parent = winreg.OpenKey(
+                        hive,
+                        r'Software\Microsoft\Windows\CurrentVersion\Uninstall',
+                        0,
+                        winreg.KEY_READ | view,
+                    )
+                except OSError:
+                    continue
+                try:
+                    index = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(parent, index)
+                        except OSError:
+                            break
+                        index += 1
+                        try:
+                            with winreg.OpenKey(parent, name) as child:
+                                display, _ = winreg.QueryValueEx(child, 'DisplayName')
+                                location, _ = winreg.QueryValueEx(child, 'InstallLocation')
+                        except OSError:
+                            continue
+                        if not isinstance(display, str) or not isinstance(location, str):
+                            continue
+                        lower = display.lower()
+                        if (
+                            '白银之城' in display
+                            or 'silverpalace' in lower
+                            or 'silver palace' in lower
+                        ) and location.strip():
+                            roots.append(Path(location.strip().strip('"')))
+                finally:
+                    try:
+                        winreg.CloseKey(parent)
+                    except Exception:
+                        pass
+
+    for env_name in ('ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'):
+        base = os.environ.get(env_name)
+        if base:
+            roots.append(Path(base) / 'SilverPalaceLauncherCN')
+
+    try:
+        from ..core import win
+
+        running_exe = win.find_process_exe('SilverPalaceLauncherCN')
+        if running_exe:
+            roots.append(Path(running_exe).parent.parent)
+    except Exception:
+        pass
+
+    seen: set[str] = set()
+    for root in roots:
+        key = str(root).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        yield root
+
+
+def detect_silver_palace_launcher_path() -> str | None:
+    """定位白银之城根目录下的 Launcher.exe（版本在子目录中自更新）。"""
+    for root in _iter_silver_palace_install_roots():
+        try:
+            launcher = root / 'Launcher.exe'
+            if launcher.is_file():
+                return os.path.normpath(str(launcher))
+        except OSError:
+            continue
+    return None
+
+
 def _detect_mihoyo() -> str | None:
     return detect_launcher_path()
 
@@ -187,6 +307,28 @@ PROFILES: dict[str, LauncherProfile] = {
         match_exe_path=True,
         path_detector=detect_azur_launcher_path,
     ),
+    PROFILE_SILVER_PALACE: LauncherProfile(
+        key=PROFILE_SILVER_PALACE,
+        label='白银之城',
+        default_title='白银之城',
+        default_process='SilverPalaceLauncherCN',
+        default_buttons=SILVER_BUTTONS,
+        ready_texts=SILVER_READY_TEXTS,
+        update_texts=('更新', '继续下载', '已暂停'),
+        retry_texts=(
+            '下载错误',
+            '点击重试',
+            '重试',
+            '已暂停',
+            '继续下载',
+            '立即更新',
+            '确认',
+        ),
+        needs_game_arg=False,
+        path_detector=detect_silver_palace_launcher_path,
+        extra_process_names=('SilverPalaceMonitorCN',),
+        confirm_download_texts=('确定', '开始下载', '立即下载'),
+    ),
 }
 
 
@@ -205,10 +347,26 @@ def detect_launcher_path_for_profile(profile_key: str) -> str | None:
         return None
 
 
+def profile_display_name(profile_key: str) -> str:
+    if profile_key == PROFILE_AZUR_PROMILIA:
+        return AZUR_GAME_NAME
+    if profile_key == PROFILE_SILVER_PALACE:
+        return SILVER_GAME_NAME
+    return '米哈游启动器'
+
+
+def profile_target(profile_key: str) -> str:
+    if profile_key == PROFILE_AZUR_PROMILIA:
+        return AZUR_TARGET
+    if profile_key == PROFILE_SILVER_PALACE:
+        return SILVER_TARGET
+    return consts.TARGET_LAUNCHER
+
+
 class ProfileConfig:
     """把某个启动器的专属字段包装成核心流程认识的 cfg。
 
-    一次独立运行可以对同一个底层配置分别创建米哈游/蓝色星原两个视图，
+    一次独立运行可以对同一个底层配置分别创建米哈游/蓝色星原/白银之城视图，
     共用超时、推送等设置，但各自拥有独立的路径、窗口、进程与按钮文案。
     """
 
@@ -235,18 +393,24 @@ class ProfileConfig:
     def launcher_path(self) -> str:
         if self._profile_key == PROFILE_AZUR_PROMILIA:
             return self._base.azur_promilia_launcher_path
+        if self._profile_key == PROFILE_SILVER_PALACE:
+            return self._base.silver_palace_launcher_path
         return self._base.launcher_path
 
     @property
     def launcher_title(self) -> str:
         if self._profile_key == PROFILE_AZUR_PROMILIA:
             return self._base.azur_promilia_launcher_title
+        if self._profile_key == PROFILE_SILVER_PALACE:
+            return self._base.silver_palace_launcher_title
         return self._base.launcher_title
 
     @property
     def launcher_process(self) -> str:
         if self._profile_key == PROFILE_AZUR_PROMILIA:
             return self._base.azur_promilia_launcher_process
+        if self._profile_key == PROFILE_SILVER_PALACE:
+            return self._base.silver_palace_launcher_process
         return self._base.launcher_process
 
     @property
@@ -271,7 +435,15 @@ class ProfileConfig:
 
     @property
     def launcher_display_name(self) -> str:
-        return AZUR_GAME_NAME if self._profile_key == PROFILE_AZUR_PROMILIA else '米哈游启动器'
+        return profile_display_name(self._profile_key)
+
+    @property
+    def extra_process_names(self) -> tuple[str, ...]:
+        return self.profile.extra_process_names
+
+    @property
+    def confirm_download_texts(self) -> tuple[str, ...]:
+        return self.profile.confirm_download_texts
 
     @property
     def background_screenshot(self) -> bool:
@@ -281,8 +453,8 @@ class ProfileConfig:
         return self._base.background_screenshot
 
     def button(self, key: str) -> str:
-        if self._profile_key == PROFILE_AZUR_PROMILIA:
-            custom = self._base.get(f'azur_promilia_button_{key}', None)
+        if self._profile_key != PROFILE_MIHOYO:
+            custom = self._base.get(f'{self._profile_key}_button_{key}', None)
             if isinstance(custom, str) and custom.strip():
                 return custom.strip()
             return self.profile.default_buttons.get(key, '')

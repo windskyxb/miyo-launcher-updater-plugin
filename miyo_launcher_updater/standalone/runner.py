@@ -24,12 +24,11 @@ from ..core.flows import (
 )
 from ..core.notify import TargetNotifier
 from .profiles import (
-    AZUR_GAME_NAME,
-    AZUR_TARGET,
-    PROFILE_AZUR_PROMILIA,
     PROFILE_MIHOYO,
     ProfileConfig,
     get_profile,
+    profile_display_name,
+    profile_target,
 )
 
 
@@ -81,16 +80,16 @@ class _ProfileRunner:
         self.notifier = notifier
         self.record = record
 
-        self.is_azur = self.profile_key == PROFILE_AZUR_PROMILIA
-        self.launcher_name = AZUR_GAME_NAME if self.is_azur else '米哈游启动器'
-        self.launcher_target = AZUR_TARGET if self.is_azur else consts.TARGET_LAUNCHER
+        self.is_mihoyo = self.profile_key == PROFILE_MIHOYO
+        self.launcher_name = profile_display_name(self.profile_key)
+        self.launcher_target = profile_target(self.profile_key)
         self.launcher_record_title = (
-            f'{AZUR_GAME_NAME}启动器' if self.is_azur else '更新启动器'
+            '更新启动器' if self.is_mihoyo else f'{self.launcher_name}启动器'
         )
         if action is Action.UPDATE_LAUNCHER:
             self.games: list[str] = []
-        elif self.is_azur:
-            self.games = [AZUR_TARGET]
+        elif not self.profile.needs_game_arg:
+            self.games = [self.launcher_target]
         else:
             self.games = base_cfg.enabled_games
 
@@ -104,14 +103,19 @@ class _ProfileRunner:
         self.stop_after_launcher = False
 
     def game_label(self, game: str) -> str:
-        return AZUR_GAME_NAME if self.is_azur else consts.GAMES[game]['name']
+        if self.profile.needs_game_arg:
+            return consts.GAMES[game]['name']
+        return self.launcher_name
 
     def launcher_detail(self, outcome: LauncherUpdateOutcome) -> str:
-        if not self.is_azur:
+        if self.is_mihoyo:
             return outcome.detail
         return {
             LauncherUpdateOutcome.ALREADY_LATEST: f'{self.launcher_name}启动器已是最新版本',
-            LauncherUpdateOutcome.POSTPONED: f'{self.launcher_name}启动器有更新，已按「稍后更新」跳过',
+            LauncherUpdateOutcome.POSTPONED: (
+                f'{self.launcher_name}启动器有更新，已按'
+                f'「{self.cfg.button("launcher_later")}」跳过'
+            ),
             LauncherUpdateOutcome.UPDATED: f'{self.launcher_name}启动器已更新完成',
             LauncherUpdateOutcome.FAILED: '启动器更新失败或超时',
         }[outcome]
@@ -242,7 +246,7 @@ class _ProfileRunner:
                 break
             game_name = self.game_label(game)
             log(f'【{game_name}】打开启动器会话')
-            launch_arg = None if self.is_azur else game
+            launch_arg = game if self.profile.needs_game_arg else None
             if not self.session.open(launch_arg):
                 if self.should_stop():
                     self.aborted = True
@@ -406,8 +410,7 @@ def run_update(
             getattr(cfg, 'enabled_launchers', [PROFILE_MIHOYO])
         )
         launcher_names = [
-            AZUR_GAME_NAME if key == PROFILE_AZUR_PROMILIA else '米哈游启动器'
-            for key in launcher_keys
+            profile_display_name(key) for key in launcher_keys
         ]
         log(f'启用启动器：{"、".join(launcher_names) or "(无)"}')
 

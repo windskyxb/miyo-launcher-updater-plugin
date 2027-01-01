@@ -13,6 +13,7 @@ from .cli import STANDALONE_VERSION
 from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
 from .profiles import (
     PROFILE_AZUR_PROMILIA,
+    PROFILE_SILVER_PALACE,
     detect_launcher_path_for_profile,
 )
 from .runner import run_update
@@ -46,11 +47,13 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     action_var = tk.StringVar(value=ACTION_LABELS.get(cfg.action, ACTION_LABELS['update_all']))
     mihoyo_enabled_var = tk.BooleanVar(value=cfg.mihoyo_enabled)
     azur_enabled_var = tk.BooleanVar(value=cfg.azur_promilia_enabled)
+    silver_enabled_var = tk.BooleanVar(value=cfg.silver_palace_enabled)
     game_vars = {game: tk.BooleanVar(value=game in cfg.enabled_games) for game in consts.GAMES}
     launcher_var = tk.StringVar(value=cfg.launcher_path)
     launcher_title_var = tk.StringVar(value=cfg.launcher_title)
     launcher_process_var = tk.StringVar(value=cfg.launcher_process)
     azur_launcher_var = tk.StringVar(value=cfg.azur_promilia_launcher_path)
+    silver_launcher_var = tk.StringVar(value=cfg.silver_palace_launcher_path)
     timeout_var = tk.StringVar(value=str(cfg.update_game_timeout_h))
     poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
     ready_var = tk.StringVar(value=str(cfg.ready_delay))
@@ -227,13 +230,45 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
     row += 1
 
+    section('白银之城启动器')
+    ttk.Checkbutton(
+        left,
+        text='同时检查白银之城更新',
+        variable=silver_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w')
+    row += 1
+    add_row('启动器路径', ttk.Entry(left, textvariable=silver_launcher_var, width=36))
+
+    def auto_detect_silver():
+        try:
+            path = detect_launcher_path_for_profile(PROFILE_SILVER_PALACE)
+        except Exception as exc:
+            path = None
+            append_log(f'自动探测白银之城启动器失败：{exc}')
+        if path:
+            silver_launcher_var.set(path)
+            append_log(f'已自动探测白银之城启动器：{path}')
+        else:
+            append_log('未自动探测到白银之城启动器，请手动填写 Launcher.exe 路径')
+
+    ttk.Button(left, text='自动探测白银之城启动器', command=auto_detect_silver).grid(
+        row=row, column=1, sticky='e', pady=(0, 4)
+    )
+    row += 1
+    ttk.Label(
+        left,
+        text='窗口：白银之城　进程：SilverPalaceLauncherCN.exe',
+        foreground='#666666',
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
+    row += 1
+
     section('等待与界面')
     add_row('更新超时（小时）', ttk.Entry(left, textvariable=timeout_var, width=16))
     add_row('轮询间隔（秒）', ttk.Entry(left, textvariable=poll_var, width=16))
     add_row('启动缓冲（秒）', ttk.Entry(left, textvariable=ready_var, width=16))
     ttk.Checkbutton(
         left,
-        text='PrintWindow 后台截图（仅米哈游；蓝色星原固定前台截图）',
+        text='PrintWindow 后台截图（蓝色星原固定前台截图）',
         variable=bg_var,
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
     row += 1
@@ -345,13 +380,15 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         values = {
             'mihoyo_enabled': bool(mihoyo_enabled_var.get()),
             'azur_promilia_enabled': bool(azur_enabled_var.get()),
+            'silver_palace_enabled': bool(silver_enabled_var.get()),
             'action': label_to_action.get(action_var.get(), 'update_all'),
             'enabled_games': [g for g in consts.GAMES if game_vars[g].get()],
             'launcher_path': launcher_var.get().strip(),
             'launcher_title': launcher_title_var.get().strip() or '米哈游启动器',
             'launcher_process': launcher_process_var.get().strip() or 'HYP',
             'azur_promilia_launcher_path': azur_launcher_var.get().strip(),
-            # 两个启动器共用超时、推送等设置；蓝色星原的按钮文案由 profile 固定映射。
+            'silver_palace_launcher_path': silver_launcher_var.get().strip(),
+            # 多个启动器共用超时、推送等设置；各启动器按钮文案由 profile 映射。
             'update_game_timeout_h': timeout,
             'poll_interval_s': poll,
             'ready_delay': ready,

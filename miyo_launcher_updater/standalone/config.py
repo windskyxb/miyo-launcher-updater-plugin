@@ -18,6 +18,9 @@ from .profiles import (
     AZUR_TARGET,
     PROFILE_MIHOYO,
     PROFILE_AZUR_PROMILIA,
+    PROFILE_SILVER_PALACE,
+    SILVER_GAME_NAME,
+    SILVER_TARGET,
     _version_key,
     detect_launcher_path_for_profile,
     get_profile,
@@ -140,6 +143,13 @@ class StandaloneConfig:
 
         detected_azur = detect_launcher_path_for_profile(PROFILE_AZUR_PROMILIA) or ''
         azur_profile = get_profile(PROFILE_AZUR_PROMILIA)
+        detected_silver = (
+            detect_launcher_path_for_profile(PROFILE_SILVER_PALACE) or ''
+        )
+        silver_profile = get_profile(PROFILE_SILVER_PALACE)
+        # v1.9 旧配置没有白银之城开关：检测到安装时自动加入同轮运行。
+        if 'silver_palace_enabled' not in self.data:
+            self.data['silver_palace_enabled'] = bool(detected_silver)
         defaults = {
             'action': ACTION_UPDATE_ALL,
             'enabled_games': list(consts.GAMES),
@@ -151,6 +161,10 @@ class StandaloneConfig:
             'azur_promilia_launcher_path': detected_azur,
             'azur_promilia_launcher_title': azur_profile.default_title,
             'azur_promilia_launcher_process': azur_profile.default_process,
+            'silver_palace_enabled': False,
+            'silver_palace_launcher_path': detected_silver,
+            'silver_palace_launcher_title': silver_profile.default_title,
+            'silver_palace_launcher_process': silver_profile.default_process,
             'update_game_timeout_h': 12.0,
             'launcher_update_timeout_min': 60.0,
             'poll_interval_s': 60.0,
@@ -215,6 +229,14 @@ class StandaloneConfig:
         self.update('azur_promilia_enabled', bool(value))
 
     @property
+    def silver_palace_enabled(self) -> bool:
+        return _as_bool(self.get('silver_palace_enabled', False), False)
+
+    @silver_palace_enabled.setter
+    def silver_palace_enabled(self, value: bool) -> None:
+        self.update('silver_palace_enabled', bool(value))
+
+    @property
     def enabled_launchers(self) -> list[str]:
         """按固定顺序返回本轮要同时检查的启动器。"""
         chosen: list[str] = []
@@ -222,14 +244,18 @@ class StandaloneConfig:
             chosen.append(PROFILE_MIHOYO)
         if self.azur_promilia_enabled:
             chosen.append(PROFILE_AZUR_PROMILIA)
+        if self.silver_palace_enabled:
+            chosen.append(PROFILE_SILVER_PALACE)
         return chosen
 
     @property
     def primary_target(self) -> str:
-        """全局配置对应的测试推送标签；两个都启用时用综合标签。"""
+        """全局配置对应的推送目标；多个启动器同时启用时用综合标签。"""
         enabled = self.enabled_launchers
         if enabled == [PROFILE_AZUR_PROMILIA]:
             return AZUR_TARGET
+        if enabled == [PROFILE_SILVER_PALACE]:
+            return SILVER_TARGET
         return consts.TARGET_LAUNCHER
 
     @property
@@ -239,6 +265,8 @@ class StandaloneConfig:
             labels.append('米哈游启动器')
         if self.azur_promilia_enabled:
             labels.append(AZUR_GAME_NAME)
+        if self.silver_palace_enabled:
+            labels.append(SILVER_GAME_NAME)
         return ' + '.join(labels) if labels else '未启用启动器'
 
     @property
@@ -338,6 +366,40 @@ class StandaloneConfig:
     @azur_promilia_launcher_process.setter
     def azur_promilia_launcher_process(self, value: str) -> None:
         self.update('azur_promilia_launcher_process', str(value or 'launcher'))
+
+    # 白银之城的独立字段，可与米哈游、蓝色星原同时启用。
+    @property
+    def silver_palace_launcher_path(self) -> str:
+        value = str(self.get('silver_palace_launcher_path', '') or '')
+        if value and os.path.exists(value):
+            return value
+        detected = detect_launcher_path_for_profile(PROFILE_SILVER_PALACE)
+        if detected:
+            self.update('silver_palace_launcher_path', detected)
+            return detected
+        return value
+
+    @silver_palace_launcher_path.setter
+    def silver_palace_launcher_path(self, value: str) -> None:
+        self.update('silver_palace_launcher_path', str(value or ''))
+
+    @property
+    def silver_palace_launcher_title(self) -> str:
+        default = get_profile(PROFILE_SILVER_PALACE).default_title
+        return str(self.get('silver_palace_launcher_title', default) or default)
+
+    @silver_palace_launcher_title.setter
+    def silver_palace_launcher_title(self, value: str) -> None:
+        self.update('silver_palace_launcher_title', str(value or '白银之城'))
+
+    @property
+    def silver_palace_launcher_process(self) -> str:
+        default = get_profile(PROFILE_SILVER_PALACE).default_process
+        return str(self.get('silver_palace_launcher_process', default) or default)
+
+    @silver_palace_launcher_process.setter
+    def silver_palace_launcher_process(self, value: str) -> None:
+        self.update('silver_palace_launcher_process', str(value or 'SilverPalaceLauncherCN'))
 
     # ---------------------------------------------------------------- 数值
     @property

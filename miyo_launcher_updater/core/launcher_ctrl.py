@@ -74,6 +74,7 @@ class LauncherController:
         window_name: str = '米哈游启动器',
         logger=None,
         match_executable_path: bool = False,
+        extra_process_names: tuple[str, ...] | list[str] = (),
     ) -> None:
         self.path = os.path.normpath(path) if path else ''
         self.process_name = process_name
@@ -81,6 +82,8 @@ class LauncherController:
         self.logger = logger
         # launcher.exe 这类通用进程名需要按 exe 绝对路径过滤，避免结束其它启动器。
         self.match_executable_path = match_executable_path
+        # 例如白银之城的 SilverPalaceLauncherCN 与 SilverPalaceMonitorCN。
+        self.extra_process_names = tuple(extra_process_names or ())
 
     # ---------------------------------------------------------------- 工具
     def _log(self, message: str) -> None:
@@ -151,16 +154,19 @@ class LauncherController:
     def stop(self) -> bool:
         """结束启动器进程（主进程与 HYPHelper 等辅助进程一并结束）。"""
         try:
-            stopped = win.terminate_process_by_name(
-                self.process_name,
-                termination_timeout=10,
-                executable_path=self.path if self.match_executable_path else None,
-            )
-            if not stopped:
+            stopped_any = False
+            for process_name in (self.process_name, *self.extra_process_names):
+                stopped = win.terminate_process_by_name(
+                    process_name,
+                    termination_timeout=10,
+                    executable_path=self.path if self.match_executable_path else None,
+                )
+                if stopped:
+                    stopped_any = True
+                    self._log(f'启动器已终止：{process_name}')
+            if not stopped_any:
                 self._log(f'未能终止启动器进程：{self.process_name}（可能权限不足）')
-                return False
-            self._log(f'启动器已终止：{self.process_name}')
-            return True
+            return stopped_any
         except Exception as exc:
             self._log(f'终止启动器时发生错误：{exc}')
             return False

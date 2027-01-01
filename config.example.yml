@@ -11,16 +11,17 @@
 # 下面只是把键名列出来备查。首次运行会自动生成该文件并填入默认值。
 
 # ---------------------------------------------------------------- 运行模式
-# update_all        全部更新：先更新启动器，再对每个游戏各用一次会话做「预下载 + 更新游戏」
-# update_launcher   只更新米哈游启动器
-# update_game       只更新游戏
+# update_all        全部更新：每个已启用启动器都检查自身更新，再处理游戏
+# update_launcher   只更新已启用启动器自身
+# update_game       只更新游戏（米哈游所选游戏 + 蓝色星原 + 白银之城）
 # pre_download      只预下载游戏
 action: update_all
 
-# 独立版：两组启动器可同时启用；一次运行依次检查所有已勾选的组，
+# 独立版：三组启动器可同时启用；一次运行按米哈游 → 蓝色星原 → 白银之城依次检查，
 # 共用运行模式、超时设置和一条运行汇总推送。
 mihoyo_enabled: true
 azur_promilia_enabled: true
+silver_palace_enabled: true
 
 # 参与运行的游戏，顺序即执行顺序（默认 绝区零 → 原神 → 星穹铁道 → 崩坏3）
 enabled_games:
@@ -43,13 +44,19 @@ azur_promilia_launcher_path: ''
 azur_promilia_launcher_title: 蓝色星原：旅谣
 azur_promilia_launcher_process: launcher.exe
 
+# ---------------------------------------------------------------- 白银之城（独立版）
+# 留空时从卸载注册表/常见安装位置/运行中的启动器进程定位安装根目录
+silver_palace_launcher_path: ''
+silver_palace_launcher_title: 白银之城
+silver_palace_launcher_process: SilverPalaceLauncherCN.exe
+
 # ---------------------------------------------------------------- 超时与识别
 update_game_timeout_h: 12.0          # 等「开始游戏」出现的最长等待（小时）
 launcher_update_timeout_min: 60.0    # 启动器自身更新的最长等待（分钟）
 poll_interval_s: 60.0                # 等待下载完成时的轮询间隔（秒）
 ready_delay: 1.0                     # 启动启动器后等界面加载的缓冲（秒）
 switch_delay: 3.0                    # 复用已开着的启动器切换游戏页时的额外缓冲（秒）
-background_screenshot: true          # 仅米哈游使用 PrintWindow；蓝色星原固定前台截图
+background_screenshot: true          # 米哈游/白银之城使用 PrintWindow；蓝色星原固定前台截图
 
 # ---------------------------------------------------------------- 通知合并
 # 每次运行最多发送一条纯文字汇总：优先 PushPlus；没有可用 PushPlus 配置时使用企业微信。

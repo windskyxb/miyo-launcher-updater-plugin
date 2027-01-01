@@ -921,6 +921,59 @@ def test_azur_update_aliases() -> None:
     check(flow.poll() is UpdateOutcome.COMPLETED, '出现「启动游戏」视为更新完成')
 
 
+def test_silver_pre_download_aliases() -> None:
+    section('10c. 白银之城预下载确认文案（确认/确定/开始下载）')
+
+    from unittest.mock import patch
+
+    from miyo_launcher_updater.core.flows import PreDownloadFlow
+
+    class SilverConfig:
+        confirm_download_texts = ('确定', '开始下载', '立即下载')
+
+        def button(self, key):
+            return {
+                'pre_download': '预下载',
+                'confirm_download': '确认',
+            }[key]
+
+    class FakeAuto:
+        def __init__(self):
+            self.hits = {'预下载', '确认'}
+            self.clicked_targets = []
+            self.clicked_positions = []
+
+        def click_element(self, target, find_type='text'):
+            self.clicked_targets.append(target)
+            return target in self.hits
+
+        def poll_texts(self, targets):
+            return {
+                text: ((index * 20, 0), (index * 20 + 10, 10))
+                for index, text in enumerate(targets)
+                if text in self.hits
+            }
+
+        def click_element_with_pos(self, coords):
+            self.clicked_positions.append(coords)
+            return True
+
+    auto = FakeAuto()
+    flow = PreDownloadFlow(
+        cfg=SilverConfig(),
+        auto=auto,
+        log=_quiet,
+        should_stop=lambda: False,
+    )
+    with patch(
+        'miyo_launcher_updater.core.flows.sleep_with_stop', return_value=True
+    ):
+        outcome = flow.run()
+    check(outcome is UpdateOutcome.COMPLETED, '识别到白银之城预下载弹窗的「确认」并开始')
+    check(auto.clicked_targets == ['预下载'], '先点击白银之城主界面的「预下载」')
+    check(auto.clicked_positions == [((0, 0), (10, 10))], '点击弹窗中的确认按钮')
+
+
 def test_launcher_start_argument() -> None:
     section('11. 启动参数（崩坏3 → --game=bh3_cn）')
 
@@ -997,6 +1050,7 @@ def main() -> int:
     test_ocr_adapter()
     test_consts_sanity()
     test_azur_update_aliases()
+    test_silver_pre_download_aliases()
     test_launcher_start_argument()
 
     print(f'\n{"=" * 62}\n测试结果\n{"=" * 62}')

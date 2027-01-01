@@ -23,8 +23,10 @@ from miyo_launcher_updater.standalone.config import StandaloneConfig  # noqa: E4
 from miyo_launcher_updater.standalone.profiles import (  # noqa: E402
     PROFILE_AZUR_PROMILIA,
     PROFILE_MIHOYO,
+    PROFILE_SILVER_PALACE,
     ProfileConfig,
     detect_azur_launcher_path,
+    detect_silver_palace_launcher_path,
 )
 from miyo_launcher_updater.standalone.runner import run_update  # noqa: E402
 
@@ -65,8 +67,10 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(cfg.pushplus_enabled is False and cfg.wechat_enabled is False, '推送默认关闭')
     check(cfg.auto_exit_after_run is True, '运行结束后自动退出默认开启')
     check(
-        cfg.mihoyo_enabled is True and hasattr(cfg, 'azur_promilia_enabled'),
-        '米哈游默认启用，新配置同时提供蓝色星原开关',
+        cfg.mihoyo_enabled is True
+        and hasattr(cfg, 'azur_promilia_enabled')
+        and hasattr(cfg, 'silver_palace_enabled'),
+        '米哈游默认启用，新配置同时提供蓝色星原/白银之城开关',
     )
     check(cfg.button('start_game') == '开始游戏', '默认按钮文案存在')
 
@@ -81,6 +85,8 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     cfg.update('mihoyo_enabled', True)
     cfg.update('azur_promilia_enabled', True)
     cfg.update('azur_promilia_launcher_path', str(Path(__file__).resolve()))
+    cfg.update('silver_palace_enabled', True)
+    cfg.update('silver_palace_launcher_path', str(Path(__file__).resolve()))
 
     reloaded = StandaloneConfig(path)
     check(reloaded.action == 'update_game', 'action 可持久化')
@@ -90,12 +96,19 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(reloaded.notify_on_start is False, '通知时机开关可持久化')
     check(reloaded.auto_exit_after_run is False, '自动退出开关可持久化')
     check(
-        reloaded.mihoyo_enabled and reloaded.azur_promilia_enabled,
-        '两个启动器的启用开关可以同时保存',
+        reloaded.mihoyo_enabled
+        and reloaded.azur_promilia_enabled
+        and reloaded.silver_palace_enabled,
+        '三个启动器的启用开关可以同时保存',
     )
     check(
-        reloaded.enabled_launchers == [PROFILE_MIHOYO, PROFILE_AZUR_PROMILIA],
-        '两个启动器在同一份配置中同时启用',
+        reloaded.enabled_launchers
+        == [PROFILE_MIHOYO, PROFILE_AZUR_PROMILIA, PROFILE_SILVER_PALACE],
+        '三个启动器在同一份配置中同时启用',
+    )
+    check(
+        reloaded.test_target_label == '米哈游启动器 + 蓝色星原 + 白银之城',
+        f'三组启用时测试推送标签完整，实得 {reloaded.test_target_label}',
     )
     check(reloaded.button('start_game') == '开始游戏', '重载后按钮默认值仍可用')
 
@@ -110,6 +123,9 @@ def test_azur_promilia_profile(tmp_dir: Path) -> None:
     with patch(
         'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
         return_value=[install_root],
+    ), patch(
+        'miyo_launcher_updater.standalone.profiles._iter_silver_palace_install_roots',
+        return_value=[],
     ):
         detected = detect_azur_launcher_path()
         check(
@@ -192,6 +208,9 @@ def test_azur_promilia_profile(tmp_dir: Path) -> None:
         'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
         return_value=[install_root],
     ), patch(
+        'miyo_launcher_updater.standalone.profiles._iter_silver_palace_install_roots',
+        return_value=[],
+    ), patch(
         'miyo_launcher_updater.standalone.profiles.detect_launcher_path',
         return_value=str(fake_hyp),
     ):
@@ -210,6 +229,90 @@ def test_azur_promilia_profile(tmp_dir: Path) -> None:
         and migrated.azur_promilia_launcher_title == '蓝色星原：旅谣'
         and migrated.azur_promilia_launcher_process == 'launcher',
         '迁移后米哈游恢复默认字段，蓝色星原保留单选时的窗口/进程设置',
+    )
+
+
+def test_silver_palace_profile(tmp_dir: Path) -> None:
+    section('2c. 白银之城：探测、按钮文案与三启动器共存')
+    install_root = tmp_dir / 'SilverPalaceLauncherCN'
+    install_root.mkdir(parents=True, exist_ok=True)
+    launcher_exe = install_root / 'Launcher.exe'
+    launcher_exe.write_bytes(b'fake-silver')
+    with patch(
+        'miyo_launcher_updater.standalone.profiles._iter_silver_palace_install_roots',
+        return_value=[install_root],
+    ), patch(
+        'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
+        return_value=[],
+    ):
+        detected = detect_silver_palace_launcher_path()
+        cfg = StandaloneConfig(tmp_dir / 'silver.yml')
+        check(
+            detected == str(launcher_exe),
+            f'白银之城自动探测根目录 Launcher.exe，实得 {detected}',
+        )
+        check(cfg.silver_palace_enabled is True, '检测到安装时新配置默认启用白银之城')
+        check(
+            cfg.silver_palace_launcher_path == str(launcher_exe)
+            and cfg.silver_palace_launcher_title == '白银之城'
+            and cfg.silver_palace_launcher_process == 'SilverPalaceLauncherCN',
+            '白银之城路径/窗口标题/主进程名正确',
+        )
+        silver = ProfileConfig(cfg, PROFILE_SILVER_PALACE)
+        check(
+            silver.button('update_game') == '更新游戏'
+            and silver.button('start_game') == '开始游戏'
+            and silver.button('pre_download') == '预下载'
+            and silver.button('confirm_download') == '确认'
+            and silver.button('launcher_later') == '稍后'
+            and silver.button('launcher_update_now') == '立即更新',
+            '白银之城按钮/弹窗文案映射正确',
+        )
+        check(
+            silver.needs_game_arg is False
+            and silver.match_launcher_exe_path is False
+            and 'SilverPalaceMonitorCN' in silver.extra_process_names,
+            '白银之城不传 --game，并会同时结束独立的 Monitor 进程',
+        )
+        check(
+            '继续下载' in silver.update_texts
+            and '下载错误' in silver.retry_texts
+            and '确定' in silver.confirm_download_texts
+            and '开始游戏' in silver.ready_texts,
+            '白银之城更新/重试/预下载确认/就绪文案完整',
+        )
+        check(
+            cfg.enabled_launchers == [PROFILE_MIHOYO, PROFILE_SILVER_PALACE],
+            f'白银之城可与米哈游同时启用（不依赖蓝色星原），实得 {cfg.enabled_launchers}',
+        )
+        check(silver.launcher_path == str(launcher_exe), '白银之城视图使用独立路径字段')
+
+    # v1.9 旧配置没有白银之城开关：检测到安装后自动加入同组。
+    old_path = tmp_dir / 'v19.yml'
+    old_path.write_text(
+        yaml.safe_dump(
+            {
+                'mihoyo_enabled': True,
+                'azur_promilia_enabled': True,
+                'launcher_path': str(Path(__file__).resolve()),
+                'azur_promilia_launcher_path': str(Path(__file__).resolve()),
+            },
+            allow_unicode=True,
+        ),
+        encoding='utf-8',
+    )
+    with patch(
+        'miyo_launcher_updater.standalone.profiles._iter_silver_palace_install_roots',
+        return_value=[install_root],
+    ), patch(
+        'miyo_launcher_updater.standalone.profiles._iter_azur_install_roots',
+        return_value=[],
+    ):
+        migrated = StandaloneConfig(old_path)
+    check(
+        migrated.silver_palace_enabled is True
+        and migrated.silver_palace_launcher_path == str(launcher_exe),
+        '旧版配置升级后自动启用并填入白银之城启动器路径',
     )
 
 
@@ -262,6 +365,7 @@ def test_runner_no_update(tmp_dir: Path) -> None:
     cfg.update('action', 'update_all', save=False)
     cfg.update('enabled_games', ['bh3_cn'], save=False)
     cfg.update('azur_promilia_enabled', False, save=False)
+    cfg.update('silver_palace_enabled', False, save=False)
     cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
     cfg.update('pushplus_enabled', False, save=False)
     cfg.update('wechat_enabled', False, save=False)
@@ -282,17 +386,22 @@ def test_runner_no_update(tmp_dir: Path) -> None:
     check(session.closed is True, '没有预下载时结束时关闭启动器')
     check(any('执行汇总' in line for line in logs), '输出执行汇总日志')
 
-    # 两个启动器同一次运行：先米哈游，再蓝色星原；两份日志共用一次汇总。
+    # 三个启动器同一次运行：米哈游 → 蓝色星原 → 白银之城，共用一次汇总。
     both_cfg = StandaloneConfig(tmp_dir / 'runner-both.yml')
     fake_azur = tmp_dir / 'AzurPromilia' / '1.1.1.1' / 'launcher.exe'
     fake_azur.parent.mkdir(parents=True, exist_ok=True)
     fake_azur.write_bytes(b'fake-azur')
+    fake_silver = tmp_dir / 'SilverPalaceLauncherCN' / 'Launcher.exe'
+    fake_silver.parent.mkdir(parents=True, exist_ok=True)
+    fake_silver.write_bytes(b'fake-silver')
     both_cfg.update('mihoyo_enabled', True, save=False)
     both_cfg.update('azur_promilia_enabled', True, save=False)
+    both_cfg.update('silver_palace_enabled', True, save=False)
     both_cfg.update('action', 'update_all', save=False)
     both_cfg.update('enabled_games', ['bh3_cn'], save=False)
     both_cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
     both_cfg.update('azur_promilia_launcher_path', str(fake_azur), save=False)
+    both_cfg.update('silver_palace_launcher_path', str(fake_silver), save=False)
     both_cfg.update('pushplus_enabled', False, save=False)
     both_cfg.update('wechat_enabled', False, save=False)
     FakeSession.instances.clear()
@@ -304,10 +413,10 @@ def test_runner_no_update(tmp_dir: Path) -> None:
         patch('miyo_launcher_updater.standalone.runner.GameUpdateFlow', FakeUpdateFlow),
     ):
         both_result = run_update(both_cfg, ocr_func=lambda _image: [], log=both_logs.append)
-    check(both_result.success is True, '两个启动器同时无更新时运行成功')
-    check(len(FakeSession.instances) == 2, '同一次运行创建米哈游、蓝色星原两个启动器会话')
-    if len(FakeSession.instances) == 2:
-        mihoyo_session, azur_session = FakeSession.instances
+    check(both_result.success is True, '三个启动器同时无更新时运行成功')
+    check(len(FakeSession.instances) == 3, '同一次运行创建米哈游、蓝色星原、白银之城三个会话')
+    if len(FakeSession.instances) == 3:
+        mihoyo_session, azur_session, silver_session = FakeSession.instances
         check(
             mihoyo_session.opened == [None, 'bh3_cn'],
             f'米哈游会话仍传 --game=bh3_cn，实得 {mihoyo_session.opened}',
@@ -316,8 +425,16 @@ def test_runner_no_update(tmp_dir: Path) -> None:
             azur_session.opened == [None, None],
             f'蓝色星原会话不传 --game，实得 {azur_session.opened}',
         )
+        check(
+            silver_session.opened == [None, None],
+            f'白银之城会话不传 --game，实得 {silver_session.opened}',
+        )
         check(mihoyo_session.cfg.profile.key == PROFILE_MIHOYO, '米哈游会话使用米哈游配置视图')
         check(azur_session.cfg.profile.key == PROFILE_AZUR_PROMILIA, '蓝色星原会话使用蓝色星原配置视图')
+        check(
+            silver_session.cfg.profile.key == PROFILE_SILVER_PALACE,
+            '白银之城会话使用白银之城配置视图',
+        )
     check(
         [item['title'] for item in both_result.results]
         == [
@@ -327,16 +444,23 @@ def test_runner_no_update(tmp_dir: Path) -> None:
             '蓝色星原启动器',
             '蓝色星原 预下载',
             '蓝色星原 更新游戏',
+            '白银之城启动器',
+            '白银之城 预下载',
+            '白银之城 更新游戏',
         ],
-        f'一次运行同时记录两套结果，实得 {[i["title"] for i in both_result.results]}',
+        f'一次运行同时记录三套结果，实得 {[i["title"] for i in both_result.results]}',
     )
     check(
         sum('执行汇总' in line for line in both_logs) == 1,
-        '两个启动器只产生一份执行汇总日志',
+        '三个启动器只产生一份执行汇总日志',
     )
     check(
         any('步骤 1：更新蓝色星原启动器自身' in line for line in both_logs),
         '同一日志中包含蓝色星原启动器更新步骤',
+    )
+    check(
+        any('步骤 1：更新白银之城启动器自身' in line for line in both_logs),
+        '同一日志中包含白银之城启动器更新步骤',
     )
 
 
@@ -401,8 +525,10 @@ def test_runner_success_queues_and_flushes(tmp_dir: Path) -> None:
     cfg.update('enabled_games', ['bh3_cn'], save=False)
     cfg.update('mihoyo_enabled', True, save=False)
     cfg.update('azur_promilia_enabled', True, save=False)
+    cfg.update('silver_palace_enabled', True, save=False)
     cfg.update('launcher_path', str(Path(__file__).resolve()), save=False)
     cfg.update('azur_promilia_launcher_path', str(Path(__file__).resolve()), save=False)
+    cfg.update('silver_palace_launcher_path', str(Path(__file__).resolve()), save=False)
     logs: list[str] = []
 
     with (
@@ -426,12 +552,14 @@ def test_runner_success_queues_and_flushes(tmp_dir: Path) -> None:
             ('bh3_cn', '崩坏3 更新游戏 完成', '', 'finish'),
             (PROFILE_AZUR_PROMILIA, '检测到蓝色星原可更新，已开始下载', '', 'start'),
             (PROFILE_AZUR_PROMILIA, '蓝色星原 更新游戏 完成', '', 'finish'),
+            (PROFILE_SILVER_PALACE, '检测到白银之城可更新，已开始下载', '', 'start'),
+            (PROFILE_SILVER_PALACE, '白银之城 更新游戏 完成', '', 'finish'),
         ],
-        f'两个启动器的开始与完成事件合并入同一轮汇总，实得 {events}',
+        f'三个启动器的开始与完成事件合并入同一轮汇总，实得 {events}',
     )
     check(
         len(RecordingNotifier.instances) == 1,
-        '米哈游和蓝色星原共用一个通知器实例',
+        '米哈游、蓝色星原和白银之城共用一个通知器实例',
     )
     check(not any('截图' in str(event) for event in events), '独立版本轮汇总不携带截图')
 
@@ -478,6 +606,7 @@ def main() -> int:
         test_no_onedragon_dependency()
         test_config_roundtrip(temp_dir)
         test_azur_promilia_profile(temp_dir)
+        test_silver_palace_profile(temp_dir)
         test_runner_no_update(temp_dir)
         test_runner_success_queues_and_flushes(temp_dir)
         test_cli_test_push_without_channel(temp_dir)

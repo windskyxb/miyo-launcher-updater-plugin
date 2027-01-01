@@ -45,6 +45,7 @@ class LauncherSession:
             window_name=cfg.launcher_title,
             logger=log,
             match_executable_path=getattr(cfg, 'match_launcher_exe_path', False),
+            extra_process_names=getattr(cfg, 'extra_process_names', ()),
         )
         self.auto: Optional[LauncherAutomation] = None
         self.hwnd: Optional[int] = None
@@ -333,9 +334,14 @@ class PreDownloadFlow:
         self.should_stop = should_stop or (lambda: False)
 
     def run(self) -> UpdateOutcome:
-        """点「预下载」→「确认下载」。"""
+        """点「预下载」→ 弹窗确认（不同启动器确认文案可配置/兼容）。"""
         pre_text = self.cfg.button('pre_download')
         confirm_text = self.cfg.button('confirm_download')
+        confirm_texts = tuple(
+            dict.fromkeys(
+                [confirm_text, *getattr(self.cfg, 'confirm_download_texts', ())]
+            )
+        )
 
         if not self.auto.click_element(pre_text, 'text'):
             self.log(f'未找到「{pre_text}」按钮，当前没有可预下载的版本')
@@ -344,7 +350,9 @@ class PreDownloadFlow:
         if not sleep_with_stop(5.0, self.should_stop):
             return UpdateOutcome.CANCELLED
 
-        if not self.auto.click_element(confirm_text, 'text'):
+        hits = self.auto.poll_texts(confirm_texts)
+        clicked = next((text for text in confirm_texts if text in hits), None)
+        if clicked is None or not self.auto.click_element_with_pos(hits[clicked]):
             self.log(f'未找到「{confirm_text}」按钮，预下载可能未真正开始')
             return UpdateOutcome.FAILED
 

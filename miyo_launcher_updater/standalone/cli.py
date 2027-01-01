@@ -16,7 +16,7 @@ from .config import (
 )
 from .runner import _console_log, run_update
 
-STANDALONE_VERSION = '1.9.0'
+STANDALONE_VERSION = '1.10.0'
 
 
 def _build_parser() -> argparse.ArgumentParser:

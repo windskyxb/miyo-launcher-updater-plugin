@@ -45,6 +45,7 @@ TARGET_LABELS: dict[str, str] = {
 }
 # 独立版扩展目标：不属于米哈游启动器，不进入 ALL_TARGETS 和插件分目标界面。
 TARGET_LABELS['azur_promilia'] = '蓝色星原'
+TARGET_LABELS['silver_palace'] = '白银之城'
 
 #: 默认按钮文字。键名固定，值可被用户设置覆盖。
 DEFAULT_BUTTONS: dict[str, str] = {
