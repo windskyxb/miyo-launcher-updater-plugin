@@ -9,6 +9,7 @@ env/
 dist/
 build/
 *.egg-info/
+*.log
 
 .idea/
 .vscode/

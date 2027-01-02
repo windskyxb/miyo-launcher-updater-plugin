@@ -28,6 +28,14 @@ from .profiles import (
     detect_launcher_path_for_profile,
     get_profile,
 )
+from .run_log import (
+    DEFAULT_LOG_LEVEL,
+    DEFAULT_LOG_RETENTION_DAYS,
+    MAX_LOG_RETENTION_DAYS,
+    MIN_LOG_RETENTION_DAYS,
+    normalize_log_level,
+    normalize_retention_days,
+)
 
 CONFIG_FILENAME = 'miyo_updater_config.yml'
 
@@ -187,6 +195,8 @@ class StandaloneConfig:
             'switch_delay': 3.0,
             'background_screenshot': True,
             'auto_exit_after_run': True,
+            'log_level': DEFAULT_LOG_LEVEL,
+            'log_retention_days': DEFAULT_LOG_RETENTION_DAYS,
             'wechat_enabled': False,
             'wechat_key': '',
             'wechat_webhook_url': '',
@@ -529,6 +539,29 @@ class StandaloneConfig:
     @auto_exit_after_run.setter
     def auto_exit_after_run(self, value: bool) -> None:
         self.update('auto_exit_after_run', bool(value))
+
+    @property
+    def log_level(self) -> str:
+        return normalize_log_level(self.get('log_level', DEFAULT_LOG_LEVEL))
+
+    @log_level.setter
+    def log_level(self, value: str) -> None:
+        self.update('log_level', normalize_log_level(value))
+
+    @property
+    def log_retention_days(self) -> int:
+        return normalize_retention_days(
+            self.get('log_retention_days', DEFAULT_LOG_RETENTION_DAYS)
+        )
+
+    @log_retention_days.setter
+    def log_retention_days(self, value: int) -> None:
+        days = int(value)
+        if not MIN_LOG_RETENTION_DAYS <= days <= MAX_LOG_RETENTION_DAYS:
+            raise ValueError(
+                f'日志保留天数必须在 {MIN_LOG_RETENTION_DAYS}~{MAX_LOG_RETENTION_DAYS} 之间'
+            )
+        self.update('log_retention_days', days)
 
     # ---------------------------------------------------------------- 推送
     @property

@@ -15,8 +15,9 @@ from .config import (
     default_config_path,
 )
 from .runner import _console_log, run_update
+from .run_log import RunLog
 
-STANDALONE_VERSION = '2.0.0'
+STANDALONE_VERSION = '2.1.0'
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -96,21 +97,33 @@ def main(argv: list[str] | None = None) -> int:
     if args.game:
         cfg.update('enabled_games', list(dict.fromkeys(args.game)), save=False)
 
-    if args.test_push:
-        try:
-            result = TargetNotifier(cfg, _console_log).test_once()
-        except Exception as exc:
-            _console_log(f'测试推送异常：{exc}')
-            return 1
-        if result is None:
-            _console_log('还没有配置可用的推送渠道（PushPlus 或企业微信）')
-            return 1
-        label, passed = result
-        _console_log(f'测试推送：{label}{"✅" if passed else "❌"}')
-        return 0 if passed else 1
+    app_log = RunLog.create(
+        level=cfg.log_level,
+        retention_days=cfg.log_retention_days,
+        console_sink=_console_log,
+    )
+    try:
+        if app_log.open_error is not None:
+            app_log.error(
+                f'无法写入日志文件：{app_log.path}（{app_log.open_error}）'
+            )
+        if args.test_push:
+            try:
+                result = TargetNotifier(cfg, app_log).test_once()
+            except Exception as exc:
+                app_log.error(f'测试推送异常：{exc}')
+                return 1
+            if result is None:
+                app_log.warning('还没有配置可用的推送渠道（PushPlus 或企业微信）')
+                return 1
+            label, passed = result
+            app_log.info(f'测试推送：{label}{"✅" if passed else "❌"}')
+            return 0 if passed else 1
 
-    result = run_update(cfg)
-    return 0 if result.success else 1
+        result = run_update(cfg, log=app_log)
+        return 0 if result.success else 1
+    finally:
+        app_log.close()
 
 
 def _self_test() -> int:

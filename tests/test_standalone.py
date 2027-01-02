@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import os
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,6 +35,14 @@ from miyo_launcher_updater.standalone.profiles import (  # noqa: E402
     detect_silver_palace_launcher_path,
 )
 from miyo_launcher_updater.standalone.runner import run_update  # noqa: E402
+from miyo_launcher_updater.standalone.run_log import (  # noqa: E402
+    DEFAULT_LOG_LEVEL,
+    DEFAULT_LOG_RETENTION_DAYS,
+    LOG_FILE_RE,
+    RunLog,
+    infer_log_level,
+    purge_old_logs,
+)
 
 PASS = '[通过]'
 FAIL = '[失败]'
@@ -71,6 +81,11 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(cfg.pushplus_enabled is False and cfg.wechat_enabled is False, '推送默认关闭')
     check(cfg.auto_exit_after_run is True, '运行结束后自动退出默认开启')
     check(
+        cfg.log_level == DEFAULT_LOG_LEVEL == 'INFO'
+        and cfg.log_retention_days == DEFAULT_LOG_RETENTION_DAYS == 14,
+        '日志默认等级 INFO（普通），默认保留 14 天',
+    )
+    check(
         cfg.mihoyo_enabled is True
         and hasattr(cfg, 'azur_promilia_enabled')
         and hasattr(cfg, 'silver_palace_enabled'),
@@ -91,6 +106,8 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     cfg.update('pushplus_topic', 'test-topic')
     cfg.update('notify_on_start', False)
     cfg.update('auto_exit_after_run', False)
+    cfg.update('log_level', 'WARNING')
+    cfg.update('log_retention_days', 30)
     cfg.update('mihoyo_enabled', True)
     cfg.update('azur_promilia_enabled', True)
     cfg.update('azur_promilia_launcher_path', str(Path(__file__).resolve()))
@@ -106,6 +123,10 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
     check(reloaded.pushplus_topic == 'test-topic', 'PushPlus 群组编码可持久化')
     check(reloaded.notify_on_start is False, '通知时机开关可持久化')
     check(reloaded.auto_exit_after_run is False, '自动退出开关可持久化')
+    check(
+        reloaded.log_level == 'WARNING' and reloaded.log_retention_days == 30,
+        '日志等级和保留天数可持久化',
+    )
     check(
         reloaded.mihoyo_enabled
         and reloaded.azur_promilia_enabled
@@ -128,6 +149,114 @@ def test_config_roundtrip(tmp_dir: Path) -> None:
         f'四组启用时测试推送标签完整，实得 {reloaded.test_target_label}',
     )
     check(reloaded.button('start_game') == '开始游戏', '重载后按钮默认值仍可用')
+
+
+def test_run_log(tmp_dir: Path) -> None:
+    section('2a. 运行日志：按时间命名、等级过滤、保留天数')
+    log_dir = tmp_dir / 'logs'
+    now = datetime(2027, 1, 2, 14, 5, 6).timestamp()
+    stamp = datetime.fromtimestamp(now).strftime('%Y%m%d_%H%M%S')
+    log = RunLog.create(log_dir, level='INFO', retention_days=7, now=now)
+    check(
+        log.path == log_dir / f'miyo-updater_{stamp}.log'
+        and LOG_FILE_RE.match(log.path.name) is not None,
+        f'日志文件由启动时间命名：{log.path.name}',
+    )
+    check(log.path.parent == log_dir and log.available, '日志写入指定目录且文件已打开')
+    check(log.debug('DEBUG_DETAIL_SHOULD_HIDE') is False, 'INFO 级别过滤 DEBUG')
+    check(log.info('INFO_MESSAGE_VISIBLE'), 'INFO 消息写入')
+    check(log('普通消息通过 callable 写入'), '日志对象可直接作为核心流程的 log 回调')
+    check(log('下载失败') and log.error('错误：无法启动'), '失败/异常消息映射到 WARNING/ERROR')
+    log.close()
+    text = log.path.read_text(encoding='utf-8')
+    check('[INFO] 日志开始 | level=INFO retention_days=7' in text, '日志头部记录等级与保留天数')
+    check('[INFO] INFO_MESSAGE_VISIBLE' in text, '文件中带时间戳与等级')
+    check('DEBUG_DETAIL_SHOULD_HIDE' not in text, '被过滤的 DEBUG 不落盘')
+    check('[WARNING] 下载失败' in text and '[ERROR] 错误：无法启动' in text, '警告与错误按等级标记')
+
+    same_second = RunLog.create(log_dir, level='DEBUG', retention_days=7, now=now)
+    check(
+        same_second.path.name == f'miyo-updater_{stamp}_2.log',
+        '同一秒再次启动时文件名加序号，不覆盖旧日志',
+    )
+    check(same_second.debug('DEBUG_VISIBLE_AT_DEBUG'), 'DEBUG 级别可输出调试消息')
+    same_second.close()
+    check('DEBUG_VISIBLE_AT_DEBUG' in same_second.path.read_text(encoding='utf-8'), '调试消息写入 DEBUG 级日志')
+
+    error_log = RunLog.create(tmp_dir / 'level-logs', level='ERROR', now=now)
+    check(
+        not error_log.info('INFO_SHOULD_HIDE')
+        and not error_log.warning('WARNING_SHOULD_HIDE')
+        and error_log.error('ERROR_ONLY_VISIBLE'),
+        'ERROR 级别仅保留错误',
+    )
+    error_log.set_level('DEBUG')
+    check(error_log.info('INFO_AFTER_LEVEL_CHANGE'), '运行中切换等级立即生效')
+    error_log.close()
+    error_text = error_log.path.read_text(encoding='utf-8')
+    check(
+        'ERROR_ONLY_VISIBLE' in error_text
+        and 'INFO_SHOULD_HIDE' not in error_text
+        and 'WARNING_SHOULD_HIDE' not in error_text
+        and 'INFO_AFTER_LEVEL_CHANGE' in error_text,
+        'ERROR 级文件只包含允许的消息，提高等级后恢复输出',
+    )
+    check(
+        infer_log_level('普通消息') == 'INFO'
+        and infer_log_level('下载失败') == 'WARNING'
+        and infer_log_level('运行异常：boom') == 'ERROR',
+        '纯文本消息可映射为 INFO/WARNING/ERROR',
+    )
+
+    retention_dir = tmp_dir / 'retention'
+    retention_dir.mkdir()
+    old_log = retention_dir / 'miyo-updater_20200101_000000.log'
+    old_log.write_text('old', encoding='utf-8')
+    os.utime(old_log, (now - 8 * 86400, now - 8 * 86400))
+    recent_log = retention_dir / 'miyo-updater_20270101_000000.log'
+    recent_log.write_text('recent', encoding='utf-8')
+    os.utime(recent_log, (now - 2 * 86400, now - 2 * 86400))
+    unrelated_old = retention_dir / 'other-20200101.log'
+    unrelated_old.write_text('unrelated', encoding='utf-8')
+    os.utime(unrelated_old, (now - 30 * 86400, now - 30 * 86400))
+    removed = purge_old_logs(retention_dir, 7, now=now)
+    check(removed == [old_log], '按保留天数只删除过期的本程序日志')
+    check(
+        not old_log.exists() and recent_log.exists() and unrelated_old.exists(),
+        '保留期内日志和非本程序日志不会被删除',
+    )
+
+    limited = StandaloneConfig(tmp_dir / 'log-config.yml')
+    limited.log_level = 'debug'
+    check(limited.log_level == 'DEBUG', '日志等级可设置为 DEBUG')
+    limited.log_retention_days = 90
+    check(limited.log_retention_days == 90, '日志保留天数可设置')
+    try:
+        limited.log_retention_days = 0
+        rejected = False
+    except ValueError:
+        rejected = True
+    check(rejected, '非法日志保留天数被拒绝')
+
+    cli_cfg_path = tmp_dir / 'cli-log.yml'
+    cli_cfg = StandaloneConfig(cli_cfg_path)
+    cli_cfg.update('log_level', 'WARNING')
+    cli_cfg.update('log_retention_days', 21)
+    cli_log_dir = tmp_dir / 'cli-logs'
+    with patch(
+        'miyo_launcher_updater.standalone.run_log.default_log_dir',
+        return_value=cli_log_dir,
+    ):
+        code = cli.main(['--config', str(cli_cfg_path), '--test-push'])
+    cli_logs = list(cli_log_dir.glob('miyo-updater_*.log'))
+    check(code == 1 and len(cli_logs) == 1, 'CLI --test-push 在程序目录生成一个日志文件')
+    if cli_logs:
+        cli_text = cli_logs[0].read_text(encoding='utf-8')
+        check(
+            'level=WARNING retention_days=21' in cli_text
+            and '还没有配置可用的推送渠道' in cli_text,
+            'CLI 日志使用配置的等级和保留天数，并记录推送结果',
+        )
 
 
 def test_azur_promilia_profile(tmp_dir: Path) -> None:
@@ -790,6 +919,7 @@ def main() -> int:
         temp_dir = Path(temp)
         test_no_onedragon_dependency()
         test_config_roundtrip(temp_dir)
+        test_run_log(temp_dir)
         test_azur_promilia_profile(temp_dir)
         test_silver_palace_profile(temp_dir)
         test_hypergryph_profile(temp_dir)

@@ -20,6 +20,7 @@ from .profiles import (
     detect_launcher_path_for_profile,
 )
 from .runner import run_update
+from .run_log import LOG_LEVELS, LOG_LEVEL_LABELS, RunLog
 
 AUTO_EXIT_DELAY_SECONDS = 5
 
@@ -34,6 +35,11 @@ def launch_gui(config_path: str | Path | None = None) -> None:
         messagebox.showerror(const.APP_NAME, f'读取配置失败：{exc}')
         return
 
+    app_log = RunLog.create(
+        level=cfg.log_level,
+        retention_days=cfg.log_retention_days,
+    )
+
     root = tk.Tk()
     root.title(f'{const.APP_NAME} · 独立版 {STANDALONE_VERSION}')
     root.geometry('1120x720')
@@ -47,6 +53,9 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     # ------------------------------------------------------------ 变量
     label_to_action = {label: value for value, label in ACTION_LABELS.items()}
+    label_to_log_level = {
+        LOG_LEVEL_LABELS[level]: level for level in LOG_LEVELS
+    }
     action_var = tk.StringVar(value=ACTION_LABELS.get(cfg.action, ACTION_LABELS['update_all']))
     mihoyo_enabled_var = tk.BooleanVar(value=cfg.mihoyo_enabled)
     azur_enabled_var = tk.BooleanVar(value=cfg.azur_promilia_enabled)
@@ -70,6 +79,8 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     timeout_var = tk.StringVar(value=str(cfg.update_game_timeout_h))
     poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
     ready_var = tk.StringVar(value=str(cfg.ready_delay))
+    log_level_var = tk.StringVar(value=LOG_LEVEL_LABELS[cfg.log_level])
+    log_retention_var = tk.StringVar(value=str(cfg.log_retention_days))
     bg_var = tk.BooleanVar(value=cfg.background_screenshot)
     auto_exit_var = tk.BooleanVar(value=cfg.auto_exit_after_run)
     pushplus_enabled_var = tk.BooleanVar(value=cfg.pushplus_enabled)
@@ -337,6 +348,34 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
     row += 1
 
+    section('日志')
+    add_row(
+        '日志等级',
+        ttk.Combobox(
+            left,
+            textvariable=log_level_var,
+            values=[LOG_LEVEL_LABELS[level] for level in LOG_LEVELS],
+            state='readonly',
+            width=32,
+        ),
+    )
+    add_row(
+        '保留天数',
+        ttk.Spinbox(
+            left,
+            from_=1,
+            to=3650,
+            textvariable=log_retention_var,
+            width=8,
+        ),
+    )
+    ttk.Label(
+        left,
+        text='日志写入 EXE 同目录，文件名按启动时间生成',
+        foreground='#666666',
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
+    row += 1
+
     section('通知（每轮合并为一条纯文字汇总）')
     ttk.Checkbutton(
         left,
@@ -408,6 +447,10 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     busy = False
 
     def append_log(message: str) -> None:
+        # 日志等级同时过滤文件与界面实时日志。
+        if not app_log(message):
+            return
+
         def _do():
             try:
                 log_box.configure(state='normal')
@@ -437,9 +480,15 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             timeout = max(0.1, float(timeout_var.get()))
             poll = max(5.0, float(poll_var.get()))
             ready = max(0.0, float(ready_var.get()))
+            retention_days = int(str(log_retention_var.get()).strip())
+            if not 1 <= retention_days <= 3650:
+                raise ValueError
         except ValueError:
             if show_error:
-                messagebox.showerror(const.APP_NAME, '超时/间隔/缓冲时间必须是数字')
+                messagebox.showerror(
+                    const.APP_NAME,
+                    '超时/间隔/缓冲时间必须是数字，日志保留天数必须是 1~3650 的整数',
+                )
             return False
         values = {
             'mihoyo_enabled': bool(mihoyo_enabled_var.get()),
@@ -465,6 +514,8 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             'ready_delay': ready,
             'background_screenshot': bool(bg_var.get()),
             'auto_exit_after_run': bool(auto_exit_var.get()),
+            'log_level': label_to_log_level.get(log_level_var.get(), 'INFO'),
+            'log_retention_days': retention_days,
             'pushplus_enabled': bool(pushplus_enabled_var.get()),
             'pushplus_token': pushplus_token_var.get().strip(),
             'pushplus_topic': pushplus_topic_var.get().strip(),
@@ -485,6 +536,12 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             append_log(f'保存配置失败：{exc}')
             return False
         append_log(f'设置已保存：{cfg.file_path}')
+        # 保存后立即应用新等级，并按新保留天数清理旧日志。
+        app_log.set_level(cfg.log_level)
+        app_log.retention_days = cfg.log_retention_days
+        removed_logs = app_log.purge()
+        if removed_logs:
+            app_log.info(f'已清理 {len(removed_logs)} 个超过保留天数的日志文件')
         return True
 
     def test_worker() -> None:
@@ -566,6 +623,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
 
     def on_close() -> None:
         stop_event.set()
+        app_log.close()
         root.destroy()
 
     save_btn.configure(command=save_config)
@@ -575,8 +633,15 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     root.protocol('WM_DELETE_WINDOW', on_close)
 
     append_log(f'{const.APP_NAME} 独立版 {STANDALONE_VERSION}')
+    append_log(f'日志文件：{app_log.path}')
+    if app_log.open_error is not None:
+        messagebox.showwarning(
+            const.APP_NAME,
+            f'日志文件创建或写入失败：\n{app_log.path}\n{app_log.open_error}',
+        )
     append_log('独立运行；更新时无需先打开游戏。')
     append_log('点击「测试推送」只发送一条；正式通知在运行结束时合并为一条纯文字汇总。')
     if not cfg.launcher_path:
         append_log('尚未找到启动器，请确认路径或点击「自动探测启动器」。')
     root.mainloop()
+    app_log.close()
