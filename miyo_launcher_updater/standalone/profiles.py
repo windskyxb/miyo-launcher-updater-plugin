@@ -18,6 +18,23 @@ AZUR_GAME_NAME = '蓝色星原'
 PROFILE_SILVER_PALACE = 'silver_palace'
 SILVER_TARGET = 'silver_palace'
 SILVER_GAME_NAME = '白银之城'
+PROFILE_HYPERGRYPH = 'hypergryph'
+HYPERGRYPH_TARGET = 'hypergryph'
+HYPERGRYPH_ARKNIGHTS = 'hg_arknights'
+HYPERGRYPH_ENDFIELD = 'hg_endfield'
+HYPERGRYPH_ARKNIGHTS_NAME = '明日方舟'
+HYPERGRYPH_ENDFIELD_NAME = '终末地'
+
+
+@dataclass(frozen=True)
+class LauncherGame:
+    """同一启动器内通过侧边栏切换的游戏。"""
+
+    key: str
+    name: str
+    marker: str
+    x_ratio: float
+    y_ratio: float
 
 
 @dataclass(frozen=True)
@@ -35,6 +52,9 @@ class LauncherProfile:
     path_detector: Callable[[], str | None] | None = None
     extra_process_names: tuple[str, ...] = ()
     confirm_download_texts: tuple[str, ...] = ()
+    update_confirm_texts: tuple[str, ...] = ()
+    switch_games: tuple[LauncherGame, ...] = ()
+    supports_predownload: bool = True
 
 
 MIHOYO_BUTTONS = dict(consts.DEFAULT_BUTTONS)
@@ -92,6 +112,38 @@ SILVER_READY_TEXTS: tuple[str, ...] = (
     '启动中',
     '游戏运行中',
     '更新确认',
+)
+
+HYPERGRYPH_BUTTONS: dict[str, str] = {
+    'launcher_later': '稍后',
+    'launcher_update_now': '立即更新',
+    'update_game': '更新游戏',
+    'start_game': '开始游戏',
+    'retry': '重试',
+    'pre_download': '预下载',
+    'confirm_download': '确认',
+}
+
+HYPERGRYPH_READY_TEXTS: tuple[str, ...] = (
+    '开始游戏',
+    '更新游戏',
+    '暂停下载',
+    '暂停更新',
+    '继续下载',
+    '下载中',
+    '校验中',
+    '解压中',
+    '安装中',
+    '下载失败',
+    '更新失败',
+    '重试',
+)
+
+# 侧边栏图标无文字，位置取 1640×943 启动器截图中的中心点比例。
+# 顺序来自 allGamesList：明日方舟 → 泡姆泡姆 → 终末地；本次只操作第 1/3 个。
+HYPERGRYPH_SWITCH_GAMES: tuple[LauncherGame, ...] = (
+    LauncherGame(HYPERGRYPH_ARKNIGHTS, HYPERGRYPH_ARKNIGHTS_NAME, '明日方舟', 90 / 1640, 390 / 943),
+    LauncherGame(HYPERGRYPH_ENDFIELD, HYPERGRYPH_ENDFIELD_NAME, '终末地', 90 / 1640, 568 / 943),
 )
 
 
@@ -280,6 +332,92 @@ def detect_silver_palace_launcher_path() -> str | None:
     return None
 
 
+def _iter_hypergryph_install_roots():
+    """从卸载注册表、常见安装位置与运行中的 Games.exe 定位鹰角启动器。"""
+    roots: list[Path] = []
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+
+    if winreg is not None:
+        hives = [winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE]
+        views = [0, winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY]
+        for hive in hives:
+            for view in views:
+                try:
+                    parent = winreg.OpenKey(
+                        hive,
+                        r'Software\Microsoft\Windows\CurrentVersion\Uninstall',
+                        0,
+                        winreg.KEY_READ | view,
+                    )
+                except OSError:
+                    continue
+                try:
+                    index = 0
+                    while True:
+                        try:
+                            name = winreg.EnumKey(parent, index)
+                        except OSError:
+                            break
+                        index += 1
+                        try:
+                            with winreg.OpenKey(parent, name) as child:
+                                display, _ = winreg.QueryValueEx(child, 'DisplayName')
+                                location, _ = winreg.QueryValueEx(child, 'InstallLocation')
+                        except OSError:
+                            continue
+                        if not isinstance(display, str) or not isinstance(location, str):
+                            continue
+                        lower = display.lower()
+                        if (
+                            '鹰角启动器' in display
+                            or 'hypergryph launcher' in lower
+                            or 'gryphlink' in lower
+                        ) and location.strip():
+                            roots.append(Path(location.strip().strip('"')))
+                finally:
+                    try:
+                        winreg.CloseKey(parent)
+                    except Exception:
+                        pass
+
+    for env_name in ('ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'):
+        base = os.environ.get(env_name)
+        if base:
+            roots.append(Path(base) / 'Hypergryph Launcher')
+
+    try:
+        from ..core import win
+
+        running_exe = win.find_process_exe('Games.exe')
+        if running_exe:
+            roots.append(Path(running_exe).parent.parent)
+    except Exception:
+        pass
+
+    seen: set[str] = set()
+    for root in roots:
+        key = str(root).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        yield root
+
+
+def detect_hypergryph_launcher_path() -> str | None:
+    """定位鹰角启动器根目录 Launcher.exe。"""
+    for root in _iter_hypergryph_install_roots():
+        try:
+            launcher = root / 'Launcher.exe'
+            if launcher.is_file():
+                return os.path.normpath(str(launcher))
+        except OSError:
+            continue
+    return None
+
+
 def _detect_mihoyo() -> str | None:
     return detect_launcher_path()
 
@@ -329,6 +467,31 @@ PROFILES: dict[str, LauncherProfile] = {
         extra_process_names=('SilverPalaceMonitorCN',),
         confirm_download_texts=('确定', '开始下载', '立即下载'),
     ),
+    PROFILE_HYPERGRYPH: LauncherProfile(
+        key=PROFILE_HYPERGRYPH,
+        label='鹰角启动器',
+        default_title='鹰角启动器',
+        default_process='Games.exe',
+        default_buttons=HYPERGRYPH_BUTTONS,
+        ready_texts=HYPERGRYPH_READY_TEXTS,
+        retry_texts=(
+            '重试',
+            '下载失败',
+            '更新失败',
+            '下载错误',
+            '校验失败',
+            '解压失败',
+            '安装失败',
+            '确认',
+        ),
+        needs_game_arg=False,
+        path_detector=detect_hypergryph_launcher_path,
+        extra_process_names=('GamesPerf.exe',),
+        confirm_download_texts=('确定',),
+        update_confirm_texts=('确认',),
+        switch_games=HYPERGRYPH_SWITCH_GAMES,
+        supports_predownload=False,
+    ),
 }
 
 
@@ -352,6 +515,8 @@ def profile_display_name(profile_key: str) -> str:
         return AZUR_GAME_NAME
     if profile_key == PROFILE_SILVER_PALACE:
         return SILVER_GAME_NAME
+    if profile_key == PROFILE_HYPERGRYPH:
+        return '鹰角'
     return '米哈游启动器'
 
 
@@ -360,13 +525,15 @@ def profile_target(profile_key: str) -> str:
         return AZUR_TARGET
     if profile_key == PROFILE_SILVER_PALACE:
         return SILVER_TARGET
+    if profile_key == PROFILE_HYPERGRYPH:
+        return HYPERGRYPH_TARGET
     return consts.TARGET_LAUNCHER
 
 
 class ProfileConfig:
     """把某个启动器的专属字段包装成核心流程认识的 cfg。
 
-    一次独立运行可以对同一个底层配置分别创建米哈游/蓝色星原/白银之城视图，
+    一次独立运行可以对同一个底层配置分别创建米哈游/蓝色星原/白银之城/鹰角视图，
     共用超时、推送等设置，但各自拥有独立的路径、窗口、进程与按钮文案。
     """
 
@@ -395,6 +562,8 @@ class ProfileConfig:
             return self._base.azur_promilia_launcher_path
         if self._profile_key == PROFILE_SILVER_PALACE:
             return self._base.silver_palace_launcher_path
+        if self._profile_key == PROFILE_HYPERGRYPH:
+            return self._base.hypergryph_launcher_path
         return self._base.launcher_path
 
     @property
@@ -403,6 +572,8 @@ class ProfileConfig:
             return self._base.azur_promilia_launcher_title
         if self._profile_key == PROFILE_SILVER_PALACE:
             return self._base.silver_palace_launcher_title
+        if self._profile_key == PROFILE_HYPERGRYPH:
+            return self._base.hypergryph_launcher_title
         return self._base.launcher_title
 
     @property
@@ -411,6 +582,8 @@ class ProfileConfig:
             return self._base.azur_promilia_launcher_process
         if self._profile_key == PROFILE_SILVER_PALACE:
             return self._base.silver_palace_launcher_process
+        if self._profile_key == PROFILE_HYPERGRYPH:
+            return self._base.hypergryph_launcher_process
         return self._base.launcher_process
 
     @property
@@ -444,6 +617,26 @@ class ProfileConfig:
     @property
     def confirm_download_texts(self) -> tuple[str, ...]:
         return self.profile.confirm_download_texts
+
+    @property
+    def update_confirm_texts(self) -> tuple[str, ...]:
+        return self.profile.update_confirm_texts
+
+    @property
+    def switch_games(self) -> tuple[LauncherGame, ...]:
+        return self.profile.switch_games
+
+    @property
+    def selected_switch_games(self) -> list[LauncherGame]:
+        """返回独立版配置中为鹰角启动器勾选的游戏（按前端侧边栏顺序）。"""
+        chosen = set(self._base.hypergryph_games)
+        return [game for game in self.profile.switch_games if game.key in chosen]
+
+    def game_name(self, game: str) -> str:
+        for option in self.profile.switch_games:
+            if option.key == game:
+                return option.name
+        return game
 
     @property
     def background_screenshot(self) -> bool:

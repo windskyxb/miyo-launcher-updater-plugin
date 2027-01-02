@@ -268,6 +268,26 @@ class GameUpdateFlow:
             return UpdateOutcome.FAILED
 
         self.log(f'已点击「{clicked}」，等待更新完成…')
+        # 部分启动器点主按钮后会再弹确认框（如鹰角/白银之城），必须在
+        # 长间隔轮询之前及时点掉，否则会一直停在确认框直到超时。
+        confirm_texts = tuple(getattr(self.cfg, 'update_confirm_texts', ()))
+        if confirm_texts:
+            confirm_deadline = time.monotonic() + 12.0
+            while time.monotonic() < confirm_deadline:
+                if not sleep_with_stop(1.0, self.should_stop):
+                    return UpdateOutcome.CANCELLED
+                confirm_hits = self.auto.poll_texts(confirm_texts)
+                confirm_text = next(
+                    (text for text in confirm_texts if text in confirm_hits), None
+                )
+                if confirm_text is not None:
+                    if self.auto.click_element_with_pos(confirm_hits[confirm_text]):
+                        self.log(f'已点击更新确认「{confirm_text}」，等待更新完成…')
+                    else:
+                        self.log(f'点击更新确认「{confirm_text}」失败')
+                    break
+            else:
+                self.log('未检测到更新确认弹窗，继续等待更新状态')
         self._deadline = (
             time.monotonic()
             + max(0.1, self.cfg.update_game_timeout_h) * 3600

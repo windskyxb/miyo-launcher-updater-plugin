@@ -974,6 +974,60 @@ def test_silver_pre_download_aliases() -> None:
     check(auto.clicked_positions == [((0, 0), (10, 10))], '点击弹窗中的确认按钮')
 
 
+def test_hypergryph_update_confirmation() -> None:
+    section('10d. 鹰角启动器：更新游戏 → 点击确认 → 等待开始游戏')
+
+    from unittest.mock import patch
+
+    from miyo_launcher_updater.core.flows import GameUpdateFlow
+
+    class HyperConfig:
+        update_game_timeout_h = 1.0
+        update_confirm_texts = ('确认',)
+        update_texts = ()
+        retry_texts = ('重试', '下载失败', '更新失败', '确认')
+
+        def button(self, key):
+            return {
+                'update_game': '更新游戏',
+                'start_game': '开始游戏',
+                'retry': '重试',
+            }[key]
+
+    class ConfirmAuto:
+        def __init__(self):
+            self.hits = {'更新游戏'}
+            self.clicks = []
+
+        def poll_texts(self, targets):
+            return {
+                text: ((index * 20, 0), (index * 20 + 10, 10))
+                for index, text in enumerate(targets)
+                if text in self.hits
+            }
+
+        def click_element_with_pos(self, coords):
+            self.clicks.append(coords)
+            if len(self.clicks) == 1:
+                self.hits = {'确认'}
+            elif len(self.clicks) == 2:
+                self.hits = {'开始游戏'}
+            return True
+
+    auto = ConfirmAuto()
+    flow = GameUpdateFlow(
+        cfg=HyperConfig(), auto=auto, log=_quiet, should_stop=lambda: False
+    )
+    with patch(
+        'miyo_launcher_updater.core.flows.sleep_with_stop', return_value=True
+    ):
+        started = flow.start()
+        confirmed = flow.poll()
+    check(started is None, '识别到主按钮「更新游戏」并点击')
+    check(len(auto.clicks) == 2, '更新后立即点击弹窗的「确认」，不是等到下一轮长间隔')
+    check(confirmed is UpdateOutcome.COMPLETED, '确认后出现「开始游戏」判定更新完成')
+
+
 def test_launcher_start_argument() -> None:
     section('11. 启动参数（崩坏3 → --game=bh3_cn）')
 
@@ -1051,6 +1105,7 @@ def main() -> int:
     test_consts_sanity()
     test_azur_update_aliases()
     test_silver_pre_download_aliases()
+    test_hypergryph_update_confirmation()
     test_launcher_start_argument()
 
     print(f'\n{"=" * 62}\n测试结果\n{"=" * 62}')

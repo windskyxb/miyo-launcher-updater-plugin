@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import traceback
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable, Optional
@@ -57,7 +58,7 @@ def _outcome_status(outcome: UpdateOutcome) -> str:
 
 
 class _ProfileRunner:
-    """一次运行中的一个启动器组（米哈游或蓝色星原）。"""
+    """一次运行中的一个启动器组。"""
 
     def __init__(
         self,
@@ -88,13 +89,18 @@ class _ProfileRunner:
         )
         if action is Action.UPDATE_LAUNCHER:
             self.games: list[str] = []
+        elif self.profile.switch_games:
+            self.games = [game.key for game in self.cfg.selected_switch_games]
         elif not self.profile.needs_game_arg:
             self.games = [self.launcher_target]
         else:
             self.games = base_cfg.enabled_games
 
         self.want_launcher = action in (Action.UPDATE_ALL, Action.UPDATE_LAUNCHER)
-        self.want_predownload = action in (Action.UPDATE_ALL, Action.PRE_DOWNLOAD)
+        self.want_predownload = (
+            action in (Action.UPDATE_ALL, Action.PRE_DOWNLOAD)
+            and self.profile.supports_predownload
+        )
         self.want_update = action in (Action.UPDATE_ALL, Action.UPDATE_GAME)
         self.session = LauncherSession(self.cfg, log, ocr_func, should_stop)
         self.keep_launcher_open = False
@@ -103,9 +109,38 @@ class _ProfileRunner:
         self.stop_after_launcher = False
 
     def game_label(self, game: str) -> str:
+        if self.profile.switch_games:
+            return self.cfg.game_name(game)
         if self.profile.needs_game_arg:
             return consts.GAMES[game]['name']
         return self.launcher_name
+
+    def _switch_to_game(self, game: str) -> bool:
+        """在同一鹰角启动器进程里点击侧边栏图标，并确认页面已切换。"""
+        option = next(
+            (item for item in self.profile.switch_games if item.key == game), None
+        )
+        if option is None:
+            self.log(f'未知的鹰角启动器游戏：{game}')
+            return False
+        if not self.session.auto.click_relative(option.x_ratio, option.y_ratio):
+            self.log(f'点击「{option.name}」侧边栏图标失败')
+            return False
+        # 等页面过渡与封面加载；后续再轮询目标游戏的标识文字。
+        if not sleep_with_stop(max(0.8, self.cfg.switch_delay), self.should_stop):
+            return False
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline:
+            if self.should_stop():
+                return False
+            hits = self.session.auto.poll_texts((option.marker,))
+            if option.marker in hits:
+                self.log(f'已切换到「{option.name}」')
+                return True
+            if not sleep_with_stop(1.0, self.should_stop):
+                return False
+        self.log(f'切换到「{option.name}」超时（未识别到页面标识）')
+        return False
 
     def launcher_detail(self, outcome: LauncherUpdateOutcome) -> str:
         if self.is_mihoyo:
@@ -168,6 +203,15 @@ class _ProfileRunner:
             log(f'错误：{message}')
             record(self.launcher_name, 'failed', message)
             return
+        if not self.profile.supports_predownload and action in (
+            Action.UPDATE_ALL,
+            Action.PRE_DOWNLOAD,
+        ):
+            message = f'{self.launcher_name}启动器的预下载入口是纯图标圆钮，当前暂未适配自动预下载'
+            log(f'{message}；继续更新检查' if action is Action.UPDATE_ALL else message)
+            if action is Action.PRE_DOWNLOAD:
+                record(f'{self.launcher_name} 预下载', 'skipped', message)
+                return
 
         # ------------------------------------------------ 启动器自身更新
         if self.want_launcher:
@@ -239,31 +283,68 @@ class _ProfileRunner:
             return
 
         # ---------------------------------------------------- 逐个游戏
+        opened_for_switch_group = False
         for game in self.games:
             if self.should_stop():
                 self.aborted = True
                 log('收到停止请求，结束游戏处理')
                 break
             game_name = self.game_label(game)
-            log(f'【{game_name}】打开启动器会话')
-            launch_arg = game if self.profile.needs_game_arg else None
-            if not self.session.open(launch_arg):
-                if self.should_stop():
-                    self.aborted = True
-                    break
-                message = f'无法启动{self.launcher_name}启动器'
-                record(f'{game_name} 启动器', 'failed', message)
-                notifier.notify(game, f'{game_name} 失败', message, kind='error')
-                continue
-            self.session.wait_ui_ready()
-            # 游戏流程中若出现启动器自身更新提示，沿用「稍后」策略
-            LauncherSelfUpdateFlow(
-                cfg=cfg,
-                auto=self.session.auto,
-                log=log,
-                prefer_update=False,
-                should_stop=self.should_stop,
-            ).start()
+            if self.profile.switch_games:
+                # 鹰角启动器：只启动一次，在同一个进程里点侧边栏依次切换游戏。
+                if not opened_for_switch_group:
+                    log(f'【{self.launcher_name}】打开启动器会话（同一进程依次检查）')
+                    if not self.session.open(None):
+                        if self.should_stop():
+                            self.aborted = True
+                            break
+                        message = f'无法启动{self.launcher_name}'
+                        record(f'{self.launcher_name} 启动器', 'failed', message)
+                        notifier.notify(
+                            self.launcher_target,
+                            f'{self.launcher_name} 启动失败',
+                            message,
+                            kind='error',
+                        )
+                        return
+                    self.session.wait_ui_ready()
+                    LauncherSelfUpdateFlow(
+                        cfg=cfg,
+                        auto=self.session.auto,
+                        log=log,
+                        prefer_update=False,
+                        should_stop=self.should_stop,
+                    ).start()
+                    opened_for_switch_group = True
+                if not self._switch_to_game(game):
+                    if self.should_stop():
+                        self.aborted = True
+                        break
+                    message = f'无法切换到「{game_name}」'
+                    record(f'{game_name} 切换', 'failed', message)
+                    notifier.notify(game, f'{game_name} 切换失败', message, kind='error')
+                    continue
+                self.session.wait_ui_ready()
+            else:
+                log(f'【{game_name}】打开启动器会话')
+                launch_arg = game if self.profile.needs_game_arg else None
+                if not self.session.open(launch_arg):
+                    if self.should_stop():
+                        self.aborted = True
+                        break
+                    message = f'无法启动{self.launcher_name}启动器'
+                    record(f'{game_name} 启动器', 'failed', message)
+                    notifier.notify(game, f'{game_name} 失败', message, kind='error')
+                    continue
+                self.session.wait_ui_ready()
+                # 游戏流程中若出现启动器自身更新提示，沿用「稍后」策略
+                LauncherSelfUpdateFlow(
+                    cfg=cfg,
+                    auto=self.session.auto,
+                    log=log,
+                    prefer_update=False,
+                    should_stop=self.should_stop,
+                ).start()
 
             pre_outcome: Optional[UpdateOutcome] = None
             upd_outcome: Optional[UpdateOutcome] = None

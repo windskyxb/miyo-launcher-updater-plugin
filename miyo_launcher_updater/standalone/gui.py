@@ -12,7 +12,10 @@ from ..core.notify import TargetNotifier
 from .cli import STANDALONE_VERSION
 from .config import ACTION_LABELS, ACTION_OPTIONS, StandaloneConfig
 from .profiles import (
+    HYPERGRYPH_ARKNIGHTS,
+    HYPERGRYPH_ENDFIELD,
     PROFILE_AZUR_PROMILIA,
+    PROFILE_HYPERGRYPH,
     PROFILE_SILVER_PALACE,
     detect_launcher_path_for_profile,
 )
@@ -48,12 +51,22 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     mihoyo_enabled_var = tk.BooleanVar(value=cfg.mihoyo_enabled)
     azur_enabled_var = tk.BooleanVar(value=cfg.azur_promilia_enabled)
     silver_enabled_var = tk.BooleanVar(value=cfg.silver_palace_enabled)
+    hypergryph_enabled_var = tk.BooleanVar(value=cfg.hypergryph_enabled)
     game_vars = {game: tk.BooleanVar(value=game in cfg.enabled_games) for game in consts.GAMES}
     launcher_var = tk.StringVar(value=cfg.launcher_path)
     launcher_title_var = tk.StringVar(value=cfg.launcher_title)
     launcher_process_var = tk.StringVar(value=cfg.launcher_process)
     azur_launcher_var = tk.StringVar(value=cfg.azur_promilia_launcher_path)
     silver_launcher_var = tk.StringVar(value=cfg.silver_palace_launcher_path)
+    hypergryph_launcher_var = tk.StringVar(value=cfg.hypergryph_launcher_path)
+    hg_game_vars = {
+        HYPERGRYPH_ARKNIGHTS: tk.BooleanVar(
+            value=HYPERGRYPH_ARKNIGHTS in cfg.hypergryph_games
+        ),
+        HYPERGRYPH_ENDFIELD: tk.BooleanVar(
+            value=HYPERGRYPH_ENDFIELD in cfg.hypergryph_games
+        ),
+    }
     timeout_var = tk.StringVar(value=str(cfg.update_game_timeout_h))
     poll_var = tk.StringVar(value=str(cfg.poll_interval_s))
     ready_var = tk.StringVar(value=str(cfg.ready_delay))
@@ -262,6 +275,57 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
     row += 1
 
+    section('鹰角启动器')
+    ttk.Checkbutton(
+        left,
+        text='同时检查鹰角启动器更新',
+        variable=hypergryph_enabled_var,
+    ).grid(row=row, column=0, columnspan=2, sticky='w')
+    row += 1
+    add_row(
+        '启动器路径',
+        ttk.Entry(left, textvariable=hypergryph_launcher_var, width=36),
+    )
+
+    def auto_detect_hypergryph():
+        try:
+            path = detect_launcher_path_for_profile(PROFILE_HYPERGRYPH)
+        except Exception as exc:
+            path = None
+            append_log(f'自动探测鹰角启动器失败：{exc}')
+        if path:
+            hypergryph_launcher_var.set(path)
+            append_log(f'已自动探测鹰角启动器：{path}')
+        else:
+            append_log('未自动探测到鹰角启动器，请手动填写 Launcher.exe 路径')
+
+    ttk.Button(
+        left, text='自动探测鹰角启动器', command=auto_detect_hypergryph
+    ).grid(row=row, column=1, sticky='e', pady=(0, 4))
+    row += 1
+    ttk.Label(
+        left,
+        text='窗口：鹰角启动器　进程：Games.exe',
+        foreground='#666666',
+    ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 2))
+    row += 1
+    ttk.Label(left, text='游戏（同一进程依次切换）').grid(
+        row=row, column=0, sticky='nw', padx=(0, 8)
+    )
+    hg_games_frame = ttk.Frame(left)
+    hg_games_frame.grid(row=row, column=1, sticky='w')
+    ttk.Checkbutton(
+        hg_games_frame,
+        text='明日方舟',
+        variable=hg_game_vars[HYPERGRYPH_ARKNIGHTS],
+    ).pack(side='left', padx=(0, 14))
+    ttk.Checkbutton(
+        hg_games_frame,
+        text='终末地',
+        variable=hg_game_vars[HYPERGRYPH_ENDFIELD],
+    ).pack(side='left')
+    row += 1
+
     section('等待与界面')
     add_row('更新超时（小时）', ttk.Entry(left, textvariable=timeout_var, width=16))
     add_row('轮询间隔（秒）', ttk.Entry(left, textvariable=poll_var, width=16))
@@ -381,6 +445,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             'mihoyo_enabled': bool(mihoyo_enabled_var.get()),
             'azur_promilia_enabled': bool(azur_enabled_var.get()),
             'silver_palace_enabled': bool(silver_enabled_var.get()),
+            'hypergryph_enabled': bool(hypergryph_enabled_var.get()),
             'action': label_to_action.get(action_var.get(), 'update_all'),
             'enabled_games': [g for g in consts.GAMES if game_vars[g].get()],
             'launcher_path': launcher_var.get().strip(),
@@ -388,6 +453,12 @@ def launch_gui(config_path: str | Path | None = None) -> None:
             'launcher_process': launcher_process_var.get().strip() or 'HYP',
             'azur_promilia_launcher_path': azur_launcher_var.get().strip(),
             'silver_palace_launcher_path': silver_launcher_var.get().strip(),
+            'hypergryph_launcher_path': hypergryph_launcher_var.get().strip(),
+            'hypergryph_games': [
+                game
+                for game, variable in hg_game_vars.items()
+                if variable.get()
+            ],
             # 多个启动器共用超时、推送等设置；各启动器按钮文案由 profile 映射。
             'update_game_timeout_h': timeout,
             'poll_interval_s': poll,

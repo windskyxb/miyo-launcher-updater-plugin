@@ -274,6 +274,24 @@ class LauncherAutomation:
             return False
         return self.click_element_with_pos(coordinates, offset)
 
+    def click_relative(self, x_ratio: float, y_ratio: float) -> bool:
+        """按最近一次截图的相对位置点击窗口内的坐标。
+
+        用于没有可读文字的图标（例如鹰角启动器左侧的游戏头像）。
+        """
+        if not self.take_screenshot():
+            return False
+        shot = self.screenshot
+        if shot is None:
+            return False
+        x = shot.pos[0] + int(round(shot.image.width * x_ratio))
+        y = shot.pos[1] + int(round(shot.image.height * y_ratio))
+        if not win.is_window_valid(self.hwnd):
+            self.hwnd = win.find_window_by_title(self.window_title)
+        win.set_foreground_window(self.hwnd)
+        time.sleep(0.2)
+        return win.click(x, y)
+
     # -------------------------------------------------- 单次截图多目标轮询
     def find_text_in_last_result(self, target: Target, include: bool = False):
         """在**已有**的 OCR 结果中查找文字位置，不重新截图。"""

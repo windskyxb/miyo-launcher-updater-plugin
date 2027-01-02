@@ -21,6 +21,9 @@ from .profiles import (
     PROFILE_SILVER_PALACE,
     SILVER_GAME_NAME,
     SILVER_TARGET,
+    PROFILE_HYPERGRYPH,
+    HYPERGRYPH_TARGET,
+    HYPERGRYPH_SWITCH_GAMES,
     _version_key,
     detect_launcher_path_for_profile,
     get_profile,
@@ -150,6 +153,13 @@ class StandaloneConfig:
         # v1.9 旧配置没有白银之城开关：检测到安装时自动加入同轮运行。
         if 'silver_palace_enabled' not in self.data:
             self.data['silver_palace_enabled'] = bool(detected_silver)
+        detected_hypergryph = (
+            detect_launcher_path_for_profile(PROFILE_HYPERGRYPH) or ''
+        )
+        hypergryph_profile = get_profile(PROFILE_HYPERGRYPH)
+        # v1.10 旧配置没有鹰角开关：检测到安装时自动加入同轮运行。
+        if 'hypergryph_enabled' not in self.data:
+            self.data['hypergryph_enabled'] = bool(detected_hypergryph)
         defaults = {
             'action': ACTION_UPDATE_ALL,
             'enabled_games': list(consts.GAMES),
@@ -165,6 +175,11 @@ class StandaloneConfig:
             'silver_palace_launcher_path': detected_silver,
             'silver_palace_launcher_title': silver_profile.default_title,
             'silver_palace_launcher_process': silver_profile.default_process,
+            'hypergryph_enabled': False,
+            'hypergryph_launcher_path': detected_hypergryph,
+            'hypergryph_launcher_title': hypergryph_profile.default_title,
+            'hypergryph_launcher_process': hypergryph_profile.default_process,
+            'hypergryph_games': [game.key for game in HYPERGRYPH_SWITCH_GAMES],
             'update_game_timeout_h': 12.0,
             'launcher_update_timeout_min': 60.0,
             'poll_interval_s': 60.0,
@@ -237,6 +252,14 @@ class StandaloneConfig:
         self.update('silver_palace_enabled', bool(value))
 
     @property
+    def hypergryph_enabled(self) -> bool:
+        return _as_bool(self.get('hypergryph_enabled', False), False)
+
+    @hypergryph_enabled.setter
+    def hypergryph_enabled(self, value: bool) -> None:
+        self.update('hypergryph_enabled', bool(value))
+
+    @property
     def enabled_launchers(self) -> list[str]:
         """按固定顺序返回本轮要同时检查的启动器。"""
         chosen: list[str] = []
@@ -246,6 +269,8 @@ class StandaloneConfig:
             chosen.append(PROFILE_AZUR_PROMILIA)
         if self.silver_palace_enabled:
             chosen.append(PROFILE_SILVER_PALACE)
+        if self.hypergryph_enabled:
+            chosen.append(PROFILE_HYPERGRYPH)
         return chosen
 
     @property
@@ -256,6 +281,8 @@ class StandaloneConfig:
             return AZUR_TARGET
         if enabled == [PROFILE_SILVER_PALACE]:
             return SILVER_TARGET
+        if enabled == [PROFILE_HYPERGRYPH]:
+            return HYPERGRYPH_TARGET
         return consts.TARGET_LAUNCHER
 
     @property
@@ -267,6 +294,8 @@ class StandaloneConfig:
             labels.append(AZUR_GAME_NAME)
         if self.silver_palace_enabled:
             labels.append(SILVER_GAME_NAME)
+        if self.hypergryph_enabled:
+            labels.append('鹰角启动器')
         return ' + '.join(labels) if labels else '未启用启动器'
 
     @property
@@ -400,6 +429,55 @@ class StandaloneConfig:
     @silver_palace_launcher_process.setter
     def silver_palace_launcher_process(self, value: str) -> None:
         self.update('silver_palace_launcher_process', str(value or 'SilverPalaceLauncherCN'))
+
+    # 鹰角启动器的独立字段；同一进程内通过侧边栏依次切换明日方舟/终末地。
+    @property
+    def hypergryph_launcher_path(self) -> str:
+        value = str(self.get('hypergryph_launcher_path', '') or '')
+        if value and os.path.exists(value):
+            return value
+        detected = detect_launcher_path_for_profile(PROFILE_HYPERGRYPH)
+        if detected:
+            self.update('hypergryph_launcher_path', detected)
+            return detected
+        return value
+
+    @hypergryph_launcher_path.setter
+    def hypergryph_launcher_path(self, value: str) -> None:
+        self.update('hypergryph_launcher_path', str(value or ''))
+
+    @property
+    def hypergryph_launcher_title(self) -> str:
+        default = get_profile(PROFILE_HYPERGRYPH).default_title
+        return str(self.get('hypergryph_launcher_title', default) or default)
+
+    @hypergryph_launcher_title.setter
+    def hypergryph_launcher_title(self, value: str) -> None:
+        self.update('hypergryph_launcher_title', str(value or '鹰角启动器'))
+
+    @property
+    def hypergryph_launcher_process(self) -> str:
+        default = get_profile(PROFILE_HYPERGRYPH).default_process
+        return str(self.get('hypergryph_launcher_process', default) or default)
+
+    @hypergryph_launcher_process.setter
+    def hypergryph_launcher_process(self, value: str) -> None:
+        self.update('hypergryph_launcher_process', str(value or 'Games.exe'))
+
+    @property
+    def hypergryph_games(self) -> list[str]:
+        supported = [game.key for game in HYPERGRYPH_SWITCH_GAMES]
+        raw = self.get('hypergryph_games', None)
+        if not isinstance(raw, list):
+            return supported
+        chosen = {str(item) for item in raw}
+        return [game for game in supported if game in chosen]
+
+    @hypergryph_games.setter
+    def hypergryph_games(self, value: list[str]) -> None:
+        supported = [game.key for game in HYPERGRYPH_SWITCH_GAMES]
+        chosen = {str(item) for item in (value or [])}
+        self.update('hypergryph_games', [game for game in supported if game in chosen])
 
     # ---------------------------------------------------------------- 数值
     @property
