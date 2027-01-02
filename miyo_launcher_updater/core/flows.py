@@ -135,7 +135,7 @@ class LauncherSelfUpdateFlow:
     """启动器自身更新提示的处理流。
 
     对应上游 ``_handle_launcher_self_update``。上游无条件优先点「稍后」（它的
-    场景是启动游戏，更新启动器会阻塞流程）；本插件按场景区分：
+    场景是启动游戏，更新启动器会阻塞流程）；独立版按场景区分：
 
     * ``prefer_update=False``（游戏流程中）—— 沿用上游，优先「稍后」
     * ``prefer_update=True``（只更新启动器 / 全部更新）—— 用户本就要求更新，

@@ -1,7 +1,6 @@
-"""插件核心层单元测试（不需要安装一条龙）。
+"""独立版核心层单元测试。
 
-只测不依赖 ``one_dragon`` 的纯逻辑：按钮匹配语义、坐标换算、推送分组、
-微信图片压缩、OCR 结果适配。
+覆盖按钮匹配语义、坐标换算、推送分组、微信图片压缩与各启动器适配。
 
 运行::
 
@@ -30,7 +29,6 @@ from miyo_launcher_updater.core.notify import (  # noqa: E402
     SUMMARY_TITLE,
     TargetNotifier,
 )
-from miyo_launcher_updater.core.ocr_adapter import build_ocr_func  # noqa: E402
 from miyo_launcher_updater.core.wechat import (  # noqa: E402
     MAX_IMAGE_BYTES,
     WeChatWorkBot,
@@ -771,82 +769,6 @@ def test_wechat_image_compress() -> None:
     )
 
 
-# ---------------------------------------------------------------- OCR 适配
-
-
-class _FakeMatchResult:
-    def __init__(self, text: str, x: int, y: int, w: int, h: int, score: float) -> None:
-        self.data = text
-        self.x = x
-        self.y = y
-        self.w = w
-        self.h = h
-        self.confidence = score
-
-
-class _FakeMatchResultList(list):
-    pass
-
-
-class _FakeOcr:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def run_ocr(self, image, threshold=None):
-        self.calls += 1
-        return {
-            '更新游戏': _FakeMatchResultList(
-                [_FakeMatchResult('更新游戏', 100, 200, 120, 40, 0.987)]
-            ),
-            '开始游戏': _FakeMatchResultList(
-                [_FakeMatchResult('开始游戏', 300, 400, 120, 40, 0.95)]
-            ),
-        }
-
-
-class _FakeCtx:
-    def __init__(self) -> None:
-        self.ocr = _FakeOcr()
-
-
-def test_ocr_adapter() -> None:
-    section('9. OCR 适配（一条龙 run_ocr → OcrLine）')
-
-    from PIL import Image
-
-    ctx = _FakeCtx()
-    ocr_func = build_ocr_func(ctx, _quiet)
-    lines = ocr_func(Image.new('RGB', (800, 600)))
-
-    check(len(lines) == 2, f'解析出 2 行文字，实得 {len(lines)}')
-    check(all(isinstance(line, OcrLine) for line in lines), '每项都是 OcrLine')
-
-    by_text = {line.text: line for line in lines}
-    check('更新游戏' in by_text, '保留 OCR 原始文本')
-    check(abs(by_text['更新游戏'].score - 0.987) < 1e-6, '保留置信度')
-
-    box = by_text['更新游戏'].box
-    check(box[0] == (100, 200), f'左上角由 x/y 得到，实得 {box[0]}')
-    check(box[2] == (220, 240), f'右下角由 x+w / y+h 得到，实得 {box[2]}')
-
-    # 适配后的坐标可直接交给 automation 换算
-    automation = LauncherAutomation('demo', ocr_func=ocr_func, logger=_quiet)
-    automation.screenshot = Shot(
-        image=Image.new('RGB', (800, 600)), pos=(50, 60, 800, 600), scale=1.0
-    )
-    automation.perform_ocr()
-    hit = automation.find_text_in_last_result('更新游戏')
-    check(hit[0] is not None, '适配后的结果能在 automation 中命中')
-    if hit[0] is not None:
-        check(
-            automation.calculate_click_position(hit) == (50 + 160, 60 + 220),
-            f'命中点换算正确，实得 {automation.calculate_click_position(hit)}',
-        )
-
-    # 传进去的不是合法图片时，适配层应优雅返回空列表而不是抛异常
-    check(build_ocr_func(ctx, _quiet)(None) == [], '非法图片返回空列表而不抛异常')
-
-
 def test_consts_sanity() -> None:
     section('10. 常量自洽性')
 
@@ -1087,7 +1009,7 @@ def test_launcher_start_argument() -> None:
 
 
 def main() -> int:
-    print('米游启动器更新助手 —— 核心层测试（无需安装一条龙）')
+    print('米游启动器更新助手 —— 独立版核心层测试')
 
     test_outcome_semantics()
     test_text_match()
@@ -1101,7 +1023,6 @@ def main() -> int:
     test_wechat_payload()
     test_pushplus_payload()
     test_wechat_image_compress()
-    test_ocr_adapter()
     test_consts_sanity()
     test_azur_update_aliases()
     test_silver_pre_download_aliases()

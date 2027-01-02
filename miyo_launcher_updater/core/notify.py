@@ -5,7 +5,7 @@
 汇总优先发到全局默认配置；未配置全局时，使用第一个可用的目标独立配置。
 
 配置通过 duck-typing 注入（见 :class:`TargetNotifier` 的 ``cfg`` 说明），
-这样本模块不依赖一条龙的 ``ApplicationConfig`` 实现。
+这样本模块不依赖具体的配置实现。
 """
 
 from __future__ import annotations

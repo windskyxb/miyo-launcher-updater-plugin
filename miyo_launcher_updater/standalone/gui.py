@@ -575,7 +575,7 @@ def launch_gui(config_path: str | Path | None = None) -> None:
     root.protocol('WM_DELETE_WINDOW', on_close)
 
     append_log(f'{const.APP_NAME} 独立版 {STANDALONE_VERSION}')
-    append_log('独立运行，不依赖一条龙；更新时无需先打开绝区零。')
+    append_log('独立运行；更新时无需先打开游戏。')
     append_log('点击「测试推送」只发送一条；正式通知在运行结束时合并为一条纯文字汇总。')
     if not cfg.launcher_path:
         append_log('尚未找到启动器，请确认路径或点击「自动探测启动器」。')

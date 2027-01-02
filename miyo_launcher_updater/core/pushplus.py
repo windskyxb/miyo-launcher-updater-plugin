@@ -35,7 +35,7 @@ class PushPlusBot:
         topic: 可选的群组编码；留空时只发送给自己。
         logger: 可选日志回调 ``callable(str)``。
         timeout: 单次 HTTP 请求超时时间（秒）。
-        template: PushPlus 消息模板，插件消息使用纯文本 ``txt``。
+        template: PushPlus 消息模板，独立版使用纯文本 ``txt``。
     """
 
     def __init__(

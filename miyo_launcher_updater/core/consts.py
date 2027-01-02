@@ -1,4 +1,4 @@
-"""插件内共用的常量：游戏、按钮文字、推送目标、操作结果。
+"""独立版共用的常量：游戏、按钮文字、推送目标、操作结果。
 
 按钮文字采用**全等匹配**（沿用 March7thAssistant 的语义）：OCR 出来的
 一整行必须与目标完全相同才算命中，不做子串匹配。启动器改版换了文案时，
@@ -43,7 +43,7 @@ TARGET_LABELS: dict[str, str] = {
     TARGET_LAUNCHER: '米哈游启动器',
     **{key: meta['name'] for key, meta in GAMES.items()},
 }
-# 独立版扩展目标：不属于米哈游启动器，不进入 ALL_TARGETS 和插件分目标界面。
+# 独立版扩展目标：不属于米哈游启动器，不进入 ALL_TARGETS。
 TARGET_LABELS['azur_promilia'] = '蓝色星原'
 TARGET_LABELS['silver_palace'] = '白银之城'
 TARGET_LABELS['hypergryph'] = '鹰角启动器'

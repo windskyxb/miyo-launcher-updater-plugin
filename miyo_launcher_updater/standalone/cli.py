@@ -16,13 +16,13 @@ from .config import (
 )
 from .runner import _console_log, run_update
 
-STANDALONE_VERSION = '1.11.0'
+STANDALONE_VERSION = '2.0.0'
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='miyo-updater',
-        description='米游启动器更新助手 · 独立版（不依赖一条龙）',
+        description='米游启动器更新助手 · 独立版',
     )
     parser.add_argument('--config', metavar='PATH', help='配置文件路径')
     parser.add_argument('--version', action='store_true', help='显示版本后退出')

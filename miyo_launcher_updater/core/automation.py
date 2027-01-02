@@ -7,7 +7,7 @@
 必须与目标**完全相等**，不是子串包含；只有显式传 ``include=True`` 才做包含匹配。
 
 OCR 引擎通过 ``ocr_func`` 注入（``callable(image) -> list[OcrLine]``），
-这样本模块不依赖一条龙的具体 OCR 实现，便于单测和替换。
+这样本模块不依赖具体的 OCR 实现，便于单测和替换。
 """
 
 from __future__ import annotations

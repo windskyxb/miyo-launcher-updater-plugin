@@ -1,6 +1,6 @@
 """独立运行版的配置。
 
-与插件使用相同的扁平 YAML 键名，但不依赖一条龙的 ``ApplicationConfig``。
+使用扁平 YAML 配置，不依赖第三方启动器或游戏自动化框架。
 默认配置文件位于可执行程序（或项目根目录）同级的 ``miyo_updater_config.yml``。
 """
 
@@ -200,13 +200,6 @@ class StandaloneConfig:
         }
         for key, value in consts.DEFAULT_BUTTONS.items():
             defaults[f'button_{key}'] = value
-        for target in consts.ALL_TARGETS:
-            defaults[f'wechat_target_enabled_{target}'] = False
-            defaults[f'wechat_target_key_{target}'] = ''
-            defaults[f'wechat_target_url_{target}'] = ''
-            defaults[f'pushplus_target_enabled_{target}'] = False
-            defaults[f'pushplus_target_token_{target}'] = ''
-            defaults[f'pushplus_target_topic_{target}'] = ''
 
         changed = False
         for key, value in defaults.items():
@@ -626,7 +619,7 @@ class StandaloneConfig:
 
     @property
     def attach_screenshot(self) -> bool:
-        """兼容旧配置保留；独立版与插件一样只发送纯文字汇总。"""
+        """兼容旧配置保留；独立版只发送纯文字汇总。"""
         return _as_bool(self.get('attach_screenshot', True), True)
 
     # ---------------------------------------------------------------- 按钮

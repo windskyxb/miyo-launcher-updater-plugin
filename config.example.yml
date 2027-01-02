@@ -1,149 +1,88 @@
-# 米游启动器更新助手 —— 配置模板
+# 米游启动器更新助手 · 独立版配置模板
 #
-# 本文件只是说明用的模板，不会被插件读取。
-# 实际配置由主程序写在（路径也会在运行日志开头打印）：
-#
-#     <一条龙目录>/config/<账号序号NN>/<应用组>/miyo_launcher_updater.yml
-#
-# 例：config/01/one_dragon/miyo_launcher_updater.yml
-#
-# 绝大多数项都可以直接在「应用运行」页点插件卡片的齿轮按钮修改，
-# 下面只是把键名列出来备查。首次运行会自动生成该文件并填入默认值。
+# 首次启动 EXE 时会在同目录生成 miyo_updater_config.yml。
+# 也可以在图形界面修改并保存，或复制本模板为 miyo_updater_config.yml。
 
 # ---------------------------------------------------------------- 运行模式
-# update_all        全部更新：每个已启用启动器都检查自身更新，再处理游戏
-# update_launcher   只更新已启用启动器自身
-# update_game       只更新游戏（米哈游所选游戏 + 蓝色星原 + 白银之城 + 明日方舟/终末地）
-# pre_download      只预下载游戏
+# update_all        全部更新：每个已启用启动器检查自身更新，再检查游戏更新
+# update_launcher   只更新启动器自身
+# update_game       只更新游戏（米哈游所选游戏、蓝色星原、白银之城、明日方舟、终末地）
+# pre_download      只预下载游戏（鹰角预下载入口是纯图标，暂未适配，会跳过）
 action: update_all
 
-# 独立版：四组启动器可同时启用；一次运行按米哈游 → 蓝色星原 → 白银之城 → 鹰角依次检查，
-# 共用运行模式、超时设置和一条运行汇总推送。
+# ---------------------------------------------------------------- 启用哪些启动器
+# 四组可同时启用，一次运行按 米哈游 → 蓝色星原 → 白银之城 → 鹰角 依次处理。
 mihoyo_enabled: true
 azur_promilia_enabled: true
 silver_palace_enabled: true
 hypergryph_enabled: true
 
-# 参与运行的游戏，顺序即执行顺序（默认 绝区零 → 原神 → 星穹铁道 → 崩坏3）
+# ---------------------------------------------------------------- 米哈游启动器
+# 参与运行的游戏，顺序即执行顺序
 enabled_games:
   - nap_cn
   - hk4e_cn
   - hkrpg_cn
   - bh3_cn
 
-# ---------------------------------------------------------------- 启动器
-# 留空时自动探测：注册表 miHoYo\HYP / Cognosphere\HYP → 运行中的启动器进程
+# 留空时自动探测注册表和运行中的启动器进程
 launcher_path: ''
-# 窗口标题，精确匹配
 launcher_title: 米哈游启动器
-# 进程名，子串匹配（HYP 会同时结束 HYP.exe 与 HYPHelper.exe）
 launcher_process: HYP
 
-# ---------------------------------------------------------------- 蓝色星原（独立版）
+# ---------------------------------------------------------------- 蓝色星原：旅谣
 # 留空时从卸载注册表定位 AzurPromilia，并选择版本号最高的 <版本号>\launcher.exe
 azur_promilia_launcher_path: ''
 azur_promilia_launcher_title: 蓝色星原：旅谣
 azur_promilia_launcher_process: launcher.exe
 
-# ---------------------------------------------------------------- 白银之城（独立版）
-# 留空时从卸载注册表/常见安装位置/运行中的启动器进程定位安装根目录
+# ---------------------------------------------------------------- 白银之城
+# 留空时自动定位安装根目录下的 Launcher.exe
 silver_palace_launcher_path: ''
 silver_palace_launcher_title: 白银之城
 silver_palace_launcher_process: SilverPalaceLauncherCN.exe
 
-# ---------------------------------------------------------------- 鹰角启动器（独立版）
-# 留空时从卸载注册表/常见安装位置/运行中的 Games.exe 定位鹰角启动器安装根目录
+# ---------------------------------------------------------------- 鹰角启动器
+# 留空时自动定位安装根目录下的 Launcher.exe（由它拉起版本子目录的 Games.exe）
 hypergryph_launcher_path: ''
 hypergryph_launcher_title: 鹰角启动器
-# 根目录 Launcher.exe 启动的是版本子目录下的 Games.exe
 hypergryph_launcher_process: Games.exe
-# 同一次启动的鹰角启动器进程内按顺序切换：明日方舟 → 终末地
+# 同一次启动的 Games.exe 进程内按顺序切换：明日方舟 → 终末地
 hypergryph_games:
   - hg_arknights
   - hg_endfield
 
-# ---------------------------------------------------------------- 超时与识别
-update_game_timeout_h: 12.0          # 等「开始游戏」出现的最长等待（小时）
-launcher_update_timeout_min: 60.0    # 启动器自身更新的最长等待（分钟）
+# ---------------------------------------------------------------- 超时与截图
+update_game_timeout_h: 12.0          # 等待单款游戏更新完成的最长小时数
+launcher_update_timeout_min: 60.0    # 等待启动器自身更新完成的最长分钟数
 poll_interval_s: 60.0                # 等待下载完成时的轮询间隔（秒）
 ready_delay: 1.0                     # 启动启动器后等界面加载的缓冲（秒）
-switch_delay: 3.0                    # 复用已开着的启动器/鹰角侧边栏切换游戏页时的额外缓冲（秒）
-background_screenshot: true          # 米哈游/白银之城使用 PrintWindow；蓝色星原固定前台截图
+switch_delay: 3.0                    # 切换游戏页/鹰角侧边栏后的缓冲（秒）
+background_screenshot: true          # 米哈游、白银之城、鹰角用 PrintWindow；蓝色星原固定前台截图
+auto_exit_after_run: true            # GUI 运行结束后倒计时 5 秒自动退出；测试推送不退出
 
 # ---------------------------------------------------------------- 通知合并
-# 每次运行最多发送一条纯文字汇总：优先 PushPlus；没有可用 PushPlus 配置时使用企业微信。
-# 两个渠道都配置时只发 PushPlus，不会重复发送，也不附带截图。
+# 整轮最多发送一条纯文字汇总；PushPlus 优先，没有可用 PushPlus 时才用企业微信。
+# 两个渠道都配置时也只发 PushPlus，不会重复发送，也不附截图。
+notify_on_start: true                # 开始下载/更新状态计入汇总
+notify_on_finish: true               # 完成状态计入汇总
+notify_on_error: true                # 出错状态计入汇总
 
-# ---------------------------------------------------------------- 企业微信推送（备用渠道）
-wechat_enabled: false                # 企业微信渠道开关
-wechat_key: ''                       # 全局默认机器人 key
-wechat_webhook_url: ''               # 全局默认机器人完整地址（优先级高于 key）
-
-# 推送时机（决定哪些状态写入运行结束时的汇总；没有状态时完全静默）
-notify_on_start: true
-notify_on_finish: true
-notify_on_error: true
-# 仅独立版 GUI 生效：更新任务结束后倒计时 5 秒自动退出；测试推送后不会退出
-auto_exit_after_run: true
-attach_screenshot: true              # 已停用，仅为兼容旧配置保留；汇总固定为纯文字
-
-# 企业微信独立目标：全局未配置时，按 启动器→绝区零→原神→星穹铁道→崩坏3 顺序
-# 选择第一个 enabled=true 且填了 key 或 url 的目标作为整轮汇总的发送目标。
-wechat_target_enabled_launcher: false
-wechat_target_key_launcher: ''
-wechat_target_url_launcher: ''
-
-wechat_target_enabled_nap_cn: false      # 绝区零
-wechat_target_key_nap_cn: ''
-wechat_target_url_nap_cn: ''
-
-wechat_target_enabled_hk4e_cn: false     # 原神
-wechat_target_key_hk4e_cn: ''
-wechat_target_url_hk4e_cn: ''
-
-wechat_target_enabled_hkrpg_cn: false    # 星穹铁道
-wechat_target_key_hkrpg_cn: ''
-wechat_target_url_hkrpg_cn: ''
-
-wechat_target_enabled_bh3_cn: false      # 崩坏3（启动参数 --game=bh3_cn）
-wechat_target_key_bh3_cn: ''
-wechat_target_url_bh3_cn: ''
-
-# ---------------------------------------------------------------- PushPlus 推送（优先渠道）
-# 配置了可用的 PushPlus 时会优先使用 PushPlus，不再发送到企业微信。
-# token 在 https://www.pushplus.plus 微信扫码登录后获取；topic 可选，留空只推给自己。
-# PushPlus 标准接口只发送文字，本插件的整轮汇总也不附带截图。
+# PushPlus（优先渠道）：token 在 https://www.pushplus.plus 微信扫码登录后获取
 pushplus_enabled: false
 pushplus_token: ''
-pushplus_topic: ''
+pushplus_topic: ''                   # 可选，留空只推给自己
 
-# PushPlus 独立目标：仅当没有全局 PushPlus Token 时作为备用发送目标；
-# 按目标顺序选择第一个 enabled=true 且填了 token 的目标，不会按目标拆分成多条消息。
-pushplus_target_enabled_launcher: false
-pushplus_target_token_launcher: ''
-pushplus_target_topic_launcher: ''
+# 企业微信（备用渠道）：key 与 webhook 二选一，webhook 优先
+wechat_enabled: false
+wechat_key: ''
+wechat_webhook_url: ''
 
-pushplus_target_enabled_nap_cn: false       # 绝区零
-pushplus_target_token_nap_cn: ''
-pushplus_target_topic_nap_cn: ''
-
-pushplus_target_enabled_hk4e_cn: false      # 原神
-pushplus_target_token_hk4e_cn: ''
-pushplus_target_topic_hk4e_cn: ''
-
-pushplus_target_enabled_hkrpg_cn: false     # 星穹铁道
-pushplus_target_token_hkrpg_cn: ''
-pushplus_target_topic_hkrpg_cn: ''
-
-pushplus_target_enabled_bh3_cn: false       # 崩坏3
-pushplus_target_token_bh3_cn: ''
-pushplus_target_topic_bh3_cn: ''
-
-# ---------------------------------------------------------------- 按钮文字（高级）
-# 这几项属于插件内部实现，**不在设置界面暴露**，只有启动器改版换了文案时才需要改。
-# 匹配是「全等」：OCR 出来的整行必须与这里完全一致，不是包含匹配。
+# ---------------------------------------------------------------- 按钮文字（高级，米哈游启动器）
+# OCR 为整行全等匹配；只有米哈游启动器改版换文案时才需要改。
+# 其它启动器的文案由程序内置适配。
 button_update_game: 更新游戏
-button_start_game: 开始游戏            # 出现即表示更新完成
+button_start_game: 开始游戏
 button_pre_download: 预下载
 button_confirm_download: 确认下载
 button_launcher_update_now: 立即更新

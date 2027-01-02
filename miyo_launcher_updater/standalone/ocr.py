@@ -1,4 +1,4 @@
-"""独立版的本地 OCR：使用 RapidOCR，不依赖一条龙。"""
+"""独立版的本地 OCR：使用 RapidOCR。"""
 
 from __future__ import annotations
 

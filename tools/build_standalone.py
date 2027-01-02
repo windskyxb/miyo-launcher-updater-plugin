@@ -1,4 +1,4 @@
-"""构建不依赖一条龙的独立可执行程序。
+"""构建独立可执行程序。
 
 需要安装独立版依赖：``pillow psutil pywin32 requests numpy pyyaml
 rapidocr_onnxruntime pyinstaller``。

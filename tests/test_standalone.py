@@ -1,4 +1,4 @@
-"""独立运行版测试：不需要安装一条龙。"""
+"""独立版测试。"""
 
 from __future__ import annotations
 
@@ -51,10 +51,10 @@ def section(title: str) -> None:
 
 
 def test_no_onedragon_dependency() -> None:
-    section('1. 独立版不导入一条龙')
+    section('1. 独立版不导入外部自动化框架')
     check(
         'one_dragon' not in sys.modules and 'one_dragon_qt' not in sys.modules,
-        '导入 standalone 后未加载 one_dragon / one_dragon_qt',
+        '导入独立版后未加载外部自动化框架模块',
     )
 
 
@@ -446,7 +446,7 @@ def test_hypergryph_profile(tmp_dir: Path) -> None:
 
 
 def test_runner_no_update(tmp_dir: Path) -> None:
-    section('3. 独立运行动线（不依赖一条龙）')
+    section('3. 独立版运行动线')
 
     class FakeAuto:
         def __init__(self) -> None:
@@ -785,7 +785,7 @@ def test_rapidocr() -> None:
 
 
 def main() -> int:
-    print('米游启动器更新助手 —— 独立运行版测试（不依赖一条龙）')
+    print('米游启动器更新助手 —— 独立版测试')
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         temp_dir = Path(temp)
         test_no_onedragon_dependency()
